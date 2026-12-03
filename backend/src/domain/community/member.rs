@@ -18,9 +18,6 @@ crate::string_enum!(
     MemberStatus { Pending => "PENDING", Active => "ACTIVE" }
 );
 
-/// メンバー管理（承認・拒否・イベント作成）ができるロール
-pub const MANAGER_ROLES: &[MemberRole] = &[MemberRole::Owner, MemberRole::Admin];
-
 /// コミュニティとアカウントの所属関係
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommunityMember {
@@ -37,14 +34,10 @@ impl CommunityMember {
         self.status == MemberStatus::Active
     }
 
-    /// 指定ロールのいずれかを持つ ACTIVE メンバーか。承認待ち（PENDING）はロールにかかわらず権限を持たない
-    pub fn has_active_role(&self, allowed: &[MemberRole]) -> bool {
-        self.is_active() && allowed.contains(&self.role)
-    }
-
-    /// 参加申請を閲覧・審査できるか（ACTIVE な OWNER / ADMIN）
-    pub fn can_review_applications(&self) -> bool {
-        self.has_active_role(MANAGER_ROLES)
+    /// コミュニティを管理できるか（参加申請の閲覧・審査、イベント作成）。
+    /// ACTIVE な OWNER / ADMIN のみ。承認待ち（PENDING）はロールにかかわらず権限を持たない
+    pub fn can_manage(&self) -> bool {
+        self.is_active() && matches!(self.role, MemberRole::Owner | MemberRole::Admin)
     }
 
     /// 脱退できるか。オーナーは脱退できない（コミュニティが無主化するため）

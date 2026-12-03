@@ -52,9 +52,7 @@ impl<C: CommunityRepository, M: CommunityMemberRepository> ListMembers<'_, C, M>
         }
 
         let is_active_member = membership.as_ref().is_some_and(|m| m.is_active());
-        let include_pending = membership
-            .as_ref()
-            .is_some_and(|m| m.can_review_applications());
+        let include_pending = membership.as_ref().is_some_and(|m| m.can_manage());
         let listings = self
             .members
             .paginate_listings(community_id, include_pending, page)

@@ -28,7 +28,7 @@ verified: 275bb32
 
 - ドメインのメソッド（`member.approve()` / `member.ensure_can_leave()` / `Event::schedule`）はドメインエラーだけを返し、Action が `.map_err(LeaveCommunityError::Membership)` のように**包む**。以前はドメインの遷移関数がユースケースのエラー（`LeaveCommunityError::OwnerCannotLeave` など）を直接返していた（[laravel-style-ddd-layout](../../decision-logs/arch-20261203-laravel-style-ddd-layout.md)）
 - すべてのユースケースエラーは `Internal` を持ち、`application/mod.rs` の `internal_on_repository_error!` で `From<RepositoryError>` を実装する（`?` で伝播。[リポジトリはポート](repository-port.md)）
-- 承認・拒否の共通部分は `application/community/review.rs` の `ReviewTargetError` で、`ApproveMemberError` / `RejectMemberError` へ `From` で写す。`ListEventsError` も `From<GetCommunityError>` を持つ
+- 承認・拒否は同じ失敗の分類なので `application/community/review.rs` の `ReviewMemberError` 1 つを共有する（`ApproveMemberError` / `RejectMemberError` はその型エイリアス）。`ListEventsError` も `GetCommunityError` の型エイリアス。HTTP 層からポートを直接呼んだときの `RepositoryError` は `From<RepositoryError> for ApiError` で常に 500
 
 ## HTTP へのマッピング（app/exceptions/handler.rs）
 

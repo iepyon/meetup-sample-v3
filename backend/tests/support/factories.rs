@@ -6,7 +6,6 @@ use super::test_case::TestCase;
 #[derive(Debug, Clone)]
 pub struct User {
     pub id: String,
-    pub name: String,
     pub email: String,
     pub token: String,
 }
@@ -27,7 +26,6 @@ impl TestCase {
         res.assert_created();
         User {
             id: res.string("account.id"),
-            name: name.to_string(),
             email,
             token: res.string("token"),
         }

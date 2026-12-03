@@ -9,9 +9,6 @@
 //! 非公開の関数（ミドルウェアの内部など）のテストは各モジュールの `#[cfg(test)]` に置く。
 //! 絞り込み: `cargo test -p meetup-backend --test unit domain::`
 
-#[path = "../support/mod.rs"]
-mod support;
-
 mod application;
 mod config_test;
 mod domain;

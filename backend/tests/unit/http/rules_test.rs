@@ -68,12 +68,13 @@ describe!("検証ルール", {
         "列挙値は許可された文字列だけを受け付ける",
         {
             let allowed = ["A", "B"];
+            let parse = |v: &str| (v == "A" || v == "B").then(|| v.to_string());
             assert_eq!(
-                required_enum(&obj(json!({ "e": "A" })), "e", &allowed).unwrap(),
+                required_enum(&obj(json!({ "e": "A" })), "e", &allowed, parse).unwrap(),
                 "A"
             );
-            assert!(required_enum(&obj(json!({ "e": "C" })), "e", &allowed).is_err());
-            assert!(required_enum(&obj(json!({})), "e", &allowed).is_err());
+            assert!(required_enum(&obj(json!({ "e": "C" })), "e", &allowed, parse).is_err());
+            assert!(required_enum(&obj(json!({})), "e", &allowed, parse).is_err());
         }
     );
 

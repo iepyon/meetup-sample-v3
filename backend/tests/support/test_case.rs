@@ -64,10 +64,6 @@ impl TestCase {
         self.request().post_json(uri, body).await
     }
 
-    pub async fn post(&self, uri: &str) -> TestResponse {
-        self.request().post(uri).await
-    }
-
     pub async fn patch(&self, uri: &str) -> TestResponse {
         self.request().patch(uri).await
     }

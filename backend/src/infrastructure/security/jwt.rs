@@ -21,15 +21,29 @@ pub struct TokenError;
 
 /// HS256 の JWT を発行・検証するガード（Laravel の認証ガード相当）。
 /// 署名鍵の妥当性（32 バイト以上）は起動時に `config::auth` で検証する。
+/// 鍵と検証条件は起動時に 1 度だけ作り、リクエストごとに作り直さない。
 #[derive(Clone)]
 pub struct JwtGuard {
-    secret: Arc<String>,
+    keys: Arc<Keys>,
+}
+
+struct Keys {
+    encoding: EncodingKey,
+    decoding: DecodingKey,
+    validation: Validation,
 }
 
 impl JwtGuard {
-    pub fn new(secret: impl Into<String>) -> Self {
+    pub fn new(secret: impl AsRef<[u8]>) -> Self {
+        let secret = secret.as_ref();
+        let mut validation = Validation::new(Algorithm::HS256);
+        validation.leeway = 0;
         Self {
-            secret: Arc::new(secret.into()),
+            keys: Arc::new(Keys {
+                encoding: EncodingKey::from_secret(secret),
+                decoding: DecodingKey::from_secret(secret),
+                validation,
+            }),
         }
     }
 
@@ -41,25 +55,14 @@ impl JwtGuard {
             iat,
             exp: iat + TOKEN_EXPIRY_SECONDS,
         };
-        encode(
-            &Header::new(Algorithm::HS256),
-            &claims,
-            &EncodingKey::from_secret(self.secret.as_bytes()),
-        )
-        .map_err(|_| TokenError)
+        encode(&Header::new(Algorithm::HS256), &claims, &self.keys.encoding).map_err(|_| TokenError)
     }
 
     /// 署名・アルゴリズム（HS256 のみ）・有効期限（猶予なし）を検証し、アカウント ID を返す
     pub fn verify(&self, token: &str) -> Option<AccountId> {
-        let mut validation = Validation::new(Algorithm::HS256);
-        validation.leeway = 0;
-        decode::<Claims>(
-            token,
-            &DecodingKey::from_secret(self.secret.as_bytes()),
-            &validation,
-        )
-        .ok()
-        .map(|data| AccountId::new(data.claims.account_id))
+        decode::<Claims>(token, &self.keys.decoding, &self.keys.validation)
+            .ok()
+            .map(|data| AccountId::new(data.claims.account_id))
     }
 }
 

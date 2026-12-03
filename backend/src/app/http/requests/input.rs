@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequest, FromRequestParts, Path, Request};
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
 use super::rules::{self, JsonObject};
@@ -69,8 +68,7 @@ impl RequestInput {
         let Some(raw) = &self.query else {
             return Ok(HashMap::new());
         };
-        serde_urlencoded::from_str(raw)
-            .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", "Bad request"))
+        serde_urlencoded::from_str(raw).map_err(|_| ApiError::bad_request())
     }
 
     /// `limit` / `offset`

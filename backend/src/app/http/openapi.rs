@@ -1,5 +1,11 @@
 use serde_json::{Map, Value, json};
 
+use super::requests::rules::{
+    BCRYPT_MAX_BYTES, CAPACITY_MAX, DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, PASSWORD_MIN_CHARS,
+};
+use crate::domain::account::EMAIL_MAX_CHARS;
+use crate::domain::shared::Page;
+
 use crate::domain::community::{CommunityCategory, CommunityVisibility, MemberRole, MemberStatus};
 use crate::domain::event::{EventFormat, EventStatus};
 
@@ -23,7 +29,7 @@ fn id_param(name: &str) -> Value {
 
 fn page_params() -> Vec<Value> {
     vec![
-        json!({ "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": 100, "default": 20 } }),
+        json!({ "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 0, "maximum": Page::MAX_LIMIT, "default": Page::DEFAULT_LIMIT } }),
         json!({ "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }),
     ]
 }
@@ -92,11 +98,11 @@ fn auth_schemas() -> Value {
                 "AuthResponse": { "type": "object", "required": ["token", "account"],
                     "properties": { "token": { "type": "string" }, "account": { "$ref": "#/components/schemas/Account" } } },
                 "RegisterRequest": { "type": "object", "required": ["name", "email", "password"],
-                    "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                        "email": { "type": "string", "format": "email", "maxLength": 254 },
-                        "password": { "type": "string", "minLength": 8, "maxLength": 72, "description": "8 文字以上、UTF-8 で 72 バイト以下" } } },
+                    "properties": { "name": { "type": "string", "minLength": 1, "maxLength": NAME_MAX_CHARS },
+                        "email": { "type": "string", "format": "email", "maxLength": EMAIL_MAX_CHARS },
+                        "password": { "type": "string", "minLength": PASSWORD_MIN_CHARS, "maxLength": BCRYPT_MAX_BYTES, "description": "8 文字以上、UTF-8 で 72 バイト以下" } } },
                 "LoginRequest": { "type": "object", "required": ["email", "password"],
-                    "properties": { "email": { "type": "string", "format": "email", "maxLength": 254 }, "password": { "type": "string" } } }
+                    "properties": { "email": { "type": "string", "format": "email", "maxLength": EMAIL_MAX_CHARS }, "password": { "type": "string" } } }
     })
 }
 
@@ -105,8 +111,8 @@ fn community_schemas() -> Value {
     json!({
                 "Community": { "type": "object",
                     "required": ["id", "name", "description", "category", "visibility", "createdAt", "updatedAt"],
-                    "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                        "description": { "type": "string", "nullable": true, "maxLength": 1000 },
+                    "properties": { "id": { "type": "string", "format": "uuid" }, "name": { "type": "string", "minLength": 1, "maxLength": NAME_MAX_CHARS },
+                        "description": { "type": "string", "nullable": true, "maxLength": DESCRIPTION_MAX_CHARS },
                         "category": { "type": "string", "enum": CommunityCategory::ALL },
                         "visibility": { "type": "string", "enum": CommunityVisibility::ALL },
                         "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } } },
@@ -114,8 +120,8 @@ fn community_schemas() -> Value {
                 "ListCommunitiesResponse": { "type": "object",
                     "properties": { "communities": { "type": "array", "items": { "$ref": "#/components/schemas/Community" } }, "total": { "type": "integer" } } },
                 "CreateCommunityRequest": { "type": "object", "required": ["name", "category", "visibility"],
-                    "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-                        "description": { "type": "string", "nullable": true, "maxLength": 1000 },
+                    "properties": { "name": { "type": "string", "minLength": 1, "maxLength": NAME_MAX_CHARS },
+                        "description": { "type": "string", "nullable": true, "maxLength": DESCRIPTION_MAX_CHARS },
                         "category": { "type": "string", "enum": CommunityCategory::ALL },
                         "visibility": { "type": "string", "enum": CommunityVisibility::ALL } } }
     })
@@ -150,18 +156,18 @@ fn event_schemas() -> Value {
                         "title": { "type": "string" }, "description": { "type": "string", "nullable": true },
                         "startsAt": { "type": "string", "format": "date-time" }, "endsAt": { "type": "string", "format": "date-time" },
                         "format": { "type": "string", "enum": EventFormat::ALL },
-                        "capacity": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                        "capacity": { "type": "integer", "minimum": 1, "maximum": CAPACITY_MAX },
                         "status": { "type": "string", "enum": EventStatus::ALL },
                         "createdAt": { "type": "string", "format": "date-time" }, "updatedAt": { "type": "string", "format": "date-time" } } },
                 "EventResponse": { "type": "object", "properties": { "event": { "$ref": "#/components/schemas/Event" } } },
                 "ListCommunityEventsResponse": { "type": "object",
                     "properties": { "events": { "type": "array", "items": { "$ref": "#/components/schemas/Event" } }, "total": { "type": "integer" } } },
                 "CreateEventRequest": { "type": "object", "required": ["title", "startsAt", "endsAt", "format", "capacity"],
-                    "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 100 },
-                        "description": { "type": "string", "nullable": true, "maxLength": 1000 },
+                    "properties": { "title": { "type": "string", "minLength": 1, "maxLength": NAME_MAX_CHARS },
+                        "description": { "type": "string", "nullable": true, "maxLength": DESCRIPTION_MAX_CHARS },
                         "startsAt": { "type": "string", "format": "date-time" }, "endsAt": { "type": "string", "format": "date-time" },
                         "format": { "type": "string", "enum": EventFormat::ALL },
-                        "capacity": { "type": "integer", "minimum": 1, "maximum": 1000 } } }
+                        "capacity": { "type": "integer", "minimum": 1, "maximum": CAPACITY_MAX } } }
     })
 }
 

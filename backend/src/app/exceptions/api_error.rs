@@ -53,6 +53,11 @@ impl ApiError {
         )
     }
 
+    /// 形の壊れたリクエスト（クエリ・パスのデコード失敗）。axum の 400 を正規化した応答と同じ
+    pub fn bad_request() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", "Bad request")
+    }
+
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "NOT_FOUND", "Resource not found")
     }

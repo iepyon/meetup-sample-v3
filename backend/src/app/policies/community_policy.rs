@@ -1,6 +1,6 @@
 use crate::app::exceptions::{ApiError, ApiResult};
 use crate::domain::account::AccountId;
-use crate::domain::community::{CommunityId, CommunityMemberRepository, MANAGER_ROLES};
+use crate::domain::community::{CommunityId, CommunityMemberRepository};
 
 /// コミュニティに対する操作の認可（Laravel の `CommunityPolicy` / `Gate::authorize` 相当）。
 pub struct CommunityPolicy<'a, M> {
@@ -18,10 +18,9 @@ impl<M: CommunityMemberRepository> CommunityPolicy<'_, M> {
         let membership = self
             .members
             .find_membership(community_id, account_id)
-            .await
-            .map_err(|_| ApiError::internal())?;
+            .await?;
         match membership {
-            Some(member) if member.has_active_role(MANAGER_ROLES) => Ok(()),
+            Some(member) if member.can_manage() => Ok(()),
             _ => Err(ApiError::forbidden()),
         }
     }

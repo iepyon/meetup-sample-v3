@@ -2,8 +2,8 @@
 use chrono::Utc;
 use meetup_backend::domain::account::AccountId;
 use meetup_backend::domain::community::{
-    Community, CommunityCategory, CommunityId, CommunityMember, CommunityVisibility, MANAGER_ROLES,
-    MemberId, MemberRole, MemberStatus, MembershipError, NewCommunity,
+    Community, CommunityCategory, CommunityId, CommunityMember, CommunityVisibility, MemberId,
+    MemberRole, MemberStatus, MembershipError, NewCommunity,
 };
 use meetup_test_macros::describe;
 
@@ -154,32 +154,19 @@ describe!("メンバーシップのドメインモデル", {
     });
 
     test!(
-        "PENDING のメンバーは指定ロールを持っていても権限を持たない",
+        "ACTIVE なオーナーと管理者はコミュニティを管理できる",
         {
-            assert!(member(MemberRole::Admin, MemberStatus::Active).has_active_role(MANAGER_ROLES));
-            assert!(
-                !member(MemberRole::Admin, MemberStatus::Pending).has_active_role(MANAGER_ROLES)
-            );
-            assert!(
-                !member(MemberRole::Member, MemberStatus::Active).has_active_role(MANAGER_ROLES)
-            );
+            assert!(member(MemberRole::Owner, MemberStatus::Active).can_manage());
+            assert!(member(MemberRole::Admin, MemberStatus::Active).can_manage());
         }
     );
 
     test!(
-        "ACTIVE なオーナーと管理者は承認待ちの申請を審査できる",
+        "一般メンバーと PENDING のメンバーはロールにかかわらず管理できない",
         {
-            assert!(member(MemberRole::Owner, MemberStatus::Active).can_review_applications());
-            assert!(member(MemberRole::Admin, MemberStatus::Active).can_review_applications());
-        }
-    );
-
-    test!(
-        "一般メンバーと PENDING のメンバーは承認待ちの申請を審査できない",
-        {
-            assert!(!member(MemberRole::Member, MemberStatus::Active).can_review_applications());
-            assert!(!member(MemberRole::Member, MemberStatus::Pending).can_review_applications());
-            assert!(!member(MemberRole::Admin, MemberStatus::Pending).can_review_applications());
+            assert!(!member(MemberRole::Member, MemberStatus::Active).can_manage());
+            assert!(!member(MemberRole::Member, MemberStatus::Pending).can_manage());
+            assert!(!member(MemberRole::Admin, MemberStatus::Pending).can_manage());
         }
     );
 });

@@ -1,4 +1,6 @@
-use super::rules::{required_email, required_new_password, required_password, required_string};
+use super::rules::{
+    NAME_MAX_CHARS, required_email, required_new_password, required_password, required_string,
+};
 use super::{FormRequest, RequestInput, form_request};
 use crate::app::exceptions::ApiResult;
 use crate::domain::account::Email;
@@ -16,7 +18,7 @@ impl FormRequest for RegisterRequest {
     fn validate(input: &RequestInput) -> ApiResult<Self> {
         let body = input.json()?;
         Ok(Self {
-            name: required_string(&body, "name", 1, 100)?,
+            name: required_string(&body, "name", 1, NAME_MAX_CHARS)?,
             email: required_email(&body, "email")?,
             password: required_new_password(&body, "password")?,
         })

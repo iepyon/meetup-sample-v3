@@ -1,5 +1,6 @@
 use sqlx::{FromRow, QueryBuilder, Sqlite, SqlitePool};
 
+use super::community_member_repository::upsert_member;
 use super::db_error;
 use crate::domain::account::AccountId;
 use crate::domain::community::{
@@ -108,19 +109,7 @@ impl CommunityRepository for SqliteCommunityRepository {
         .execute(&mut *tx)
         .await
         .map_err(error())?;
-        sqlx::query(
-            "INSERT INTO community_members (id, community_id, account_id, role, status, created_at) \
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(owner.id.as_str())
-        .bind(owner.community_id.as_str())
-        .bind(owner.account_id.as_str())
-        .bind(owner.role.as_str())
-        .bind(owner.status.as_str())
-        .bind(to_iso(&owner.created_at))
-        .execute(&mut *tx)
-        .await
-        .map_err(error())?;
+        upsert_member(&mut *tx, owner).await.map_err(error())?;
         tx.commit().await.map_err(error())
     }
 

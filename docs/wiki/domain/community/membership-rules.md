@@ -17,7 +17,7 @@ verified: 275bb32
 
 # メンバーシップのロールと権限
 
-「誰が何をできるか」の一覧。**認可は Action ではなく HTTP 層の Policy で行う**（[validation-in-controllers](../../../decision-logs/arch-20260419-validation-in-controllers.md)）。認証は `Auth` extractor（必須なら `auth.authenticated()?` で 401、任意なら `auth.id()`）、ロール確認は `app/policies/community_policy.rs` の `CommunityPolicy::authorize_manage`（ACTIVE かつ `MANAGER_ROLES` = OWNER / ADMIN。承認・拒否とイベント作成が使う）。ロール不足・PENDING・非メンバー・コミュニティ不在はいずれも 403 `FORBIDDEN`。
+「誰が何をできるか」の一覧。**認可は Action ではなく HTTP 層の Policy で行う**（[validation-in-controllers](../../../decision-logs/arch-20260419-validation-in-controllers.md)）。認証は `Auth` extractor（必須なら `auth.authenticated()?` で 401、任意なら `auth.id()`）、ロール確認は `app/policies/community_policy.rs` の `CommunityPolicy::authorize_manage`（`CommunityMember::can_manage` = ACTIVE かつ OWNER / ADMIN。承認・拒否とイベント作成が使う）。ロール不足・PENDING・非メンバー・コミュニティ不在はいずれも 403 `FORBIDDEN`。
 
 ## 権限マトリクス
 
@@ -32,7 +32,7 @@ verified: 275bb32
 | イベント作成 | ✗ | ✗ | ✗ | ✓ | ✓ |
 | 脱退 | ✗ | — | ✓ | ✓ | **✗（OwnerCannotLeave）** |
 
-表の「MEMBER / ADMIN / OWNER」は ACTIVE の場合。PENDING（承認待ち）はロールにかかわらず権限を持たず、PRIVATE では非メンバーと同じく NotFound になる（`has_active_role` / `is_visible_to` が ACTIVE を要求）。
+表の「MEMBER / ADMIN / OWNER」は ACTIVE の場合。PENDING（承認待ち）はロールにかかわらず権限を持たず、PRIVATE では非メンバーと同じく NotFound になる（`can_manage` / `is_visible_to` が ACTIVE を要求）。
 
 ## PUBLIC / PRIVATE の違い
 

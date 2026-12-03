@@ -1,6 +1,9 @@
-use super::rules::{optional_nullable_string, required_enum, required_string};
+use super::rules::{
+    DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, optional_nullable_string, optional_query_enum,
+    page_params, required_enum, required_string,
+};
 use super::{FormRequest, RequestInput, form_request};
-use crate::app::exceptions::{ApiError, ApiResult};
+use crate::app::exceptions::ApiResult;
 use crate::domain::community::{CommunityCategory, CommunityId, CommunityVisibility, MemberId};
 use crate::domain::shared::Page;
 
@@ -17,17 +20,25 @@ impl FormRequest for StoreCommunityRequest {
 
     fn validate(input: &RequestInput) -> ApiResult<Self> {
         let body = input.json()?;
-        let name = required_string(&body, "name", 1, 100)?;
-        let description = optional_nullable_string(&body, "description", 1000)?;
-        let category = required_enum(&body, "category", CommunityCategory::ALL)?;
-        let visibility = required_enum(&body, "visibility", CommunityVisibility::ALL)?;
+        let name = required_string(&body, "name", 1, NAME_MAX_CHARS)?;
+        let description = optional_nullable_string(&body, "description", DESCRIPTION_MAX_CHARS)?;
+        let category = required_enum(
+            &body,
+            "category",
+            CommunityCategory::ALL,
+            CommunityCategory::parse,
+        )?;
+        let visibility = required_enum(
+            &body,
+            "visibility",
+            CommunityVisibility::ALL,
+            CommunityVisibility::parse,
+        )?;
         Ok(Self {
             name,
             description,
-            // required_enum は ALL の値しか返さないため parse は必ず成功する
-            category: CommunityCategory::parse(category).unwrap_or(CommunityCategory::Tech),
-            visibility: CommunityVisibility::parse(visibility)
-                .unwrap_or(CommunityVisibility::Public),
+            category,
+            visibility,
         })
     }
 }
@@ -42,26 +53,18 @@ pub struct IndexCommunityRequest {
 
 impl FormRequest for IndexCommunityRequest {
     fn validate(input: &RequestInput) -> ApiResult<Self> {
-        let page = input.page()?;
+        // クエリは 1 回だけデコードしてページングと絞り込みで共有する
         let query = input.query()?;
-        let category = match query.get("category") {
-            None => None,
-            Some(value) => Some(CommunityCategory::parse(value).ok_or_else(|| {
-                ApiError::validation(format!(
-                    "request/query/category must be equal to one of the allowed values: {}",
-                    CommunityCategory::ALL.join(", ")
-                ))
-            })?),
-        };
-        let member_me = match query.get("member").map(String::as_str) {
-            None => false,
-            Some("me") => true,
-            Some(_) => {
-                return Err(ApiError::validation(
-                    "request/query/member must be equal to one of the allowed values: me",
-                ));
-            }
-        };
+        let page = page_params(&query)?;
+        let category = optional_query_enum(
+            &query,
+            "category",
+            CommunityCategory::ALL,
+            CommunityCategory::parse,
+        )?;
+        let member_me =
+            optional_query_enum(&query, "member", &["me"], |v| (v == "me").then_some(()))?
+                .is_some();
         Ok(Self {
             page,
             category,

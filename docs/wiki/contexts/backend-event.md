@@ -34,7 +34,7 @@ verified: 275bb32
   - `CreateEvent { communities, events, dispatcher }.execute(NewEvent)` — コミュニティ存在確認 → `Event::schedule`（日程の不変条件）→ `save` → `EventCreated` を dispatch。作成権限は呼び出し側（Policy）で確認済みの前提
   - `ListEvents { communities, members, events }.execute(&community_id, viewer, page)` — まず `GetCommunity` を実行して可視性を確かめ（PRIVATE の非 ACTIVE メンバーは `CommunityNotFound` = 404）、`EventRepository::paginate_for_community` を呼ぶ
 - **ドメイン**（`domain/event/`）: `Event` / `EventId` / `NewEvent` / `EventFormat` / `EventStatus`（`model.rs`）、`EventScheduleError`（`errors.rs`）、`EventCreated`（`events.rs`）、ポート `EventRepository`
-- **エラー**: `CreateEventError { CommunityNotFound, Schedule(EventScheduleError), Internal }`、`ListEventsError { CommunityNotFound, Internal }`（`From<GetCommunityError>` あり）。HTTP への変換は `app/exceptions/handler.rs`（`Schedule(e)` は `EventScheduleError` の変換に委譲して 422）
+- **エラー**: `CreateEventError { CommunityNotFound, Schedule(EventScheduleError), Internal }`、`ListEventsError`（= `GetCommunityError` の型エイリアス。閲覧可否の規則が同じため）。HTTP への変換は `app/exceptions/handler.rs`（`Schedule(e)` は `EventScheduleError` の変換に委譲して 422）
 
 ## 特記
 

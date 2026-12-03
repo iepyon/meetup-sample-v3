@@ -52,13 +52,13 @@ path の `{id}` / `{memberId}` は FormRequest の `uuid_param` で UUID 形式�
 | `JoinCommunity` | `communities`, `members`, `events` | 既存 membership で `AlreadyMember` → `community.admit(..)` → `save` → PUBLIC は `MemberJoined`、PRIVATE は `MemberApplicationSubmitted` |
 | `LeaveCommunity` | `communities`, `members`, `events` | 本人の membership を取得（`member_id` 指定時は一致を照合、違えば `MemberNotFound`）→ `ensure_can_leave` → `delete` → `MemberLeft` |
 | `ApproveMember` / `RejectMember` | `communities`, `members`, `events` | `review.rs` の `find_review_target`（対象が URL のコミュニティに属するか照合）→ `approve()` / `ensure_rejectable()` → `save` / `delete` → `MemberApproved` / `MemberRejected` |
-| `ListMembers` | `communities`, `members` | 可視性判定（`GetCommunity` と同じ規則）→ `paginate_listings`。PENDING は審査できる閲覧者（`can_review_applications`）にだけ含め、`MemberListItem.expose_account_id` は閲覧者が ACTIVE メンバーのときだけ真 |
+| `ListMembers` | `communities`, `members` | 可視性判定（`GetCommunity` と同じ規則）→ `paginate_listings`。PENDING は管理できる閲覧者（`can_manage`）にだけ含め、`MemberListItem.expose_account_id` は閲覧者が ACTIVE メンバーのときだけ真 |
 
 承認・拒否の入力は `ReviewMemberCommand { community_id, member_id, now }`。審査権限は呼び出し側（Policy）で確認済みである前提。
 
 ## 認可（app/policies/community_policy.rs）
 
-`CommunityPolicy { members }.authorize_manage(&community_id, &account_id)` — `find_membership` の結果が `has_active_role(MANAGER_ROLES)`（ACTIVE な OWNER / ADMIN）でなければ 403 `FORBIDDEN`。非メンバー・ロール不足・PENDING・コミュニティ不在を区別しない（存在を漏らさない）。承認・拒否（`member_application_controller::authorize_review`）とイベント作成（[event](backend-event.md)）が使う。
+`CommunityPolicy { members }.authorize_manage(&community_id, &account_id)` — `find_membership` の結果が `can_manage()`（ACTIVE な OWNER / ADMIN）でなければ 403 `FORBIDDEN`。非メンバー・ロール不足・PENDING・コミュニティ不在を区別しない（存在を漏らさない）。承認・拒否（`member_application_controller::authorize_review`）とイベント作成（[event](backend-event.md)）が使う。
 
 ## ドメインイベント（発行のみ、リスナーゼロ）
 

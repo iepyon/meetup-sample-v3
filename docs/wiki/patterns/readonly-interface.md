@@ -23,7 +23,7 @@ TypeScript の `readonly` interface に相当する意図を、Rust では「集
 - **新しい値を返す遷移**: `CommunityMember::approve(&self) -> Result<Self, MembershipError>`（`domain/community/member.rs`。`Self { status: MemberStatus::Active, ..self.clone() }`）
 - **別エンティティを生む操作**: `Community::admit(&self, account_id, member_id, now) -> CommunityMember`（PUBLIC は ACTIVE、PRIVATE は PENDING）
 - **検査だけの操作**（削除の前提条件）: `ensure_can_leave(&self) -> Result<(), MembershipError>` / `ensure_rejectable(&self)`
-- **問い合わせ**: `Community::is_public` / `is_visible_to(Option<&CommunityMember>)`、`CommunityMember::is_active` / `has_active_role(&[MemberRole])` / `can_review_applications`
+- **問い合わせ**: `Community::is_public` / `is_visible_to(Option<&CommunityMember>)`、`CommunityMember::is_active` / `can_manage`（ACTIVE な OWNER / ADMIN）
 - frontend も同様: `frontend/src/types.rs` の `Community` / `CommunityMember` は DTO の struct
 
 ## ルール

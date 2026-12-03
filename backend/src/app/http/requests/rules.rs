@@ -69,6 +69,15 @@ fn check_len(key: &str, s: &str, min: usize, max: usize) -> ApiResult<()> {
     Ok(())
 }
 
+/// 名前・タイトルの最大文字数
+pub const NAME_MAX_CHARS: usize = 100;
+
+/// 説明文の最大文字数
+pub const DESCRIPTION_MAX_CHARS: usize = 1000;
+
+/// イベント定員の上限
+pub const CAPACITY_MAX: i64 = 1000;
+
 /// bcrypt が扱える最大バイト数（これを超える入力は黙って切り捨てられるため拒否する）
 pub const BCRYPT_MAX_BYTES: usize = 72;
 
@@ -103,22 +112,50 @@ pub fn required_email(obj: &JsonObject, key: &str) -> ApiResult<Email> {
     })
 }
 
-/// 列挙値。許可された文字列のいずれかと一致しなければ 400
-pub fn required_enum<'a>(
+/// 列挙値（`string_enum!` の `ALL` と `parse` を渡す）。許可された値のいずれかでなければ 400
+pub fn required_enum<T>(
     obj: &JsonObject,
     key: &str,
-    allowed: &'a [&'a str],
-) -> ApiResult<&'a str> {
+    allowed: &[&str],
+    parse: impl Fn(&str) -> Option<T>,
+) -> ApiResult<T> {
     match obj.get(key) {
         None => Err(missing(key)),
-        Some(Value::String(s)) => allowed.iter().copied().find(|a| a == s).ok_or_else(|| {
-            ApiError::validation(format!(
-                "request/body/{key} must be equal to one of the allowed values: {}",
-                allowed.join(", ")
-            ))
-        }),
+        Some(Value::String(s)) => one_of("body", key, s, allowed, parse),
         Some(_) => Err(type_error(key, "string")),
     }
+}
+
+/// クエリ文字列の列挙値（省略可）
+pub fn optional_query_enum<T>(
+    query: &HashMap<String, String>,
+    key: &str,
+    allowed: &[&str],
+    parse: impl Fn(&str) -> Option<T>,
+) -> ApiResult<Option<T>> {
+    query
+        .get(key)
+        .map(|value| one_of("query", key, value, allowed, parse))
+        .transpose()
+}
+
+fn one_of<T>(
+    location: &str,
+    key: &str,
+    value: &str,
+    allowed: &[&str],
+    parse: impl Fn(&str) -> Option<T>,
+) -> ApiResult<T> {
+    allowed
+        .contains(&value)
+        .then(|| parse(value))
+        .flatten()
+        .ok_or_else(|| {
+            ApiError::validation(format!(
+                "request/{location}/{key} must be equal to one of the allowed values: {}",
+                allowed.join(", ")
+            ))
+        })
 }
 
 pub fn required_int(obj: &JsonObject, key: &str, min: i64, max: i64) -> ApiResult<i64> {

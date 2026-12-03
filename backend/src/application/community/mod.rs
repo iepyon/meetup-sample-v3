@@ -20,4 +20,4 @@ pub use leave_community::{LeaveCommunity, LeaveCommunityCommand, LeaveCommunityE
 pub use list_communities::{ListCommunities, ListCommunitiesError, ListCommunitiesQuery};
 pub use list_members::{ListMembers, ListMembersError, MemberListItem};
 pub use reject_member::{RejectMember, RejectMemberError};
-pub use review::ReviewMemberCommand;
+pub use review::{ReviewMemberCommand, ReviewMemberError};

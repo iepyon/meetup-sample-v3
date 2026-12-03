@@ -38,7 +38,7 @@ verified: 275bb32
 - `approve(&self) -> Result<Self, MembershipError>` — `PENDING → ACTIVE`。すでに ACTIVE なら `AlreadyActive`
 - `ensure_can_leave(&self) -> Result<(), MembershipError>` — OWNER は `OwnerCannotLeave`
 - `ensure_rejectable(&self) -> Result<(), MembershipError>` — OWNER は `CannotRejectOwner`、PENDING 以外は `NotPending`
-- 問い合わせ: `is_active` / `has_active_role(&[MemberRole])` / `can_review_applications`（ACTIVE な OWNER / ADMIN）。`MANAGER_ROLES = [Owner, Admin]`
+- 問い合わせ: `is_active` / `can_manage`（ACTIVE な OWNER / ADMIN。審査・イベント作成・PENDING を含む一覧の閲覧に使う）
 
 ## 状態遷移
 

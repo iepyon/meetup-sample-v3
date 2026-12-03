@@ -6,12 +6,13 @@ use axum::http::StatusCode;
 use super::ApiError;
 use crate::application::auth::{GetAccountError, LoginError, RegisterAccountError};
 use crate::application::community::{
-    ApproveMemberError, CreateCommunityError, GetCommunityError, JoinCommunityError,
-    LeaveCommunityError, ListCommunitiesError, ListMembersError, RejectMemberError,
+    CreateCommunityError, GetCommunityError, JoinCommunityError, LeaveCommunityError,
+    ListCommunitiesError, ListMembersError, ReviewMemberError,
 };
-use crate::application::event::{CreateEventError, ListEventsError};
+use crate::application::event::CreateEventError;
 use crate::domain::community::MembershipError;
 use crate::domain::event::EventScheduleError;
+use crate::domain::shared::RepositoryError;
 
 fn community_not_found() -> ApiError {
     ApiError::new(
@@ -36,6 +37,13 @@ fn unprocessable(code: &'static str, message: &'static str) -> ApiError {
 // ------------------------------------------------------------
 // ドメインの不変条件違反（422）
 // ------------------------------------------------------------
+
+/// Policy など HTTP 層からポートを直接呼んだときの永続化の失敗は、常に詳細を隠した 500
+impl From<RepositoryError> for ApiError {
+    fn from(_: RepositoryError) -> Self {
+        ApiError::internal()
+    }
+}
 
 impl From<MembershipError> for ApiError {
     fn from(error: MembershipError) -> Self {
@@ -179,24 +187,13 @@ impl From<LeaveCommunityError> for ApiError {
     }
 }
 
-impl From<ApproveMemberError> for ApiError {
-    fn from(error: ApproveMemberError) -> Self {
+impl From<ReviewMemberError> for ApiError {
+    fn from(error: ReviewMemberError) -> Self {
         match error {
-            ApproveMemberError::CommunityNotFound => community_not_found(),
-            ApproveMemberError::MemberNotFound => member_not_found(),
-            ApproveMemberError::Membership(e) => e.into(),
-            ApproveMemberError::Internal => ApiError::internal(),
-        }
-    }
-}
-
-impl From<RejectMemberError> for ApiError {
-    fn from(error: RejectMemberError) -> Self {
-        match error {
-            RejectMemberError::CommunityNotFound => community_not_found(),
-            RejectMemberError::MemberNotFound => member_not_found(),
-            RejectMemberError::Membership(e) => e.into(),
-            RejectMemberError::Internal => ApiError::internal(),
+            ReviewMemberError::CommunityNotFound => community_not_found(),
+            ReviewMemberError::MemberNotFound => member_not_found(),
+            ReviewMemberError::Membership(e) => e.into(),
+            ReviewMemberError::Internal => ApiError::internal(),
         }
     }
 }
@@ -220,15 +217,6 @@ impl From<CreateEventError> for ApiError {
             CreateEventError::CommunityNotFound => community_not_found(),
             CreateEventError::Schedule(e) => e.into(),
             CreateEventError::Internal => ApiError::internal(),
-        }
-    }
-}
-
-impl From<ListEventsError> for ApiError {
-    fn from(error: ListEventsError) -> Self {
-        match error {
-            ListEventsError::CommunityNotFound => community_not_found(),
-            ListEventsError::Internal => ApiError::internal(),
         }
     }
 }

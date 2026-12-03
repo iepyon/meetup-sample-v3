@@ -25,7 +25,7 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(pool: SqlitePool, jwt_secret: impl Into<String>) -> Self {
+    pub fn new(pool: SqlitePool, jwt_secret: impl AsRef<[u8]>) -> Self {
         Self {
             pool,
             guard: JwtGuard::new(jwt_secret),

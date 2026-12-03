@@ -4,22 +4,8 @@ use crate::domain::community::{CommunityId, CommunityMemberRepository, Community
 use crate::domain::event::{Event, EventRepository};
 use crate::domain::shared::{Page, Paginated};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ListEventsError {
-    CommunityNotFound,
-    Internal,
-}
-
-crate::application::internal_on_repository_error!(ListEventsError);
-
-impl From<GetCommunityError> for ListEventsError {
-    fn from(error: GetCommunityError) -> Self {
-        match error {
-            GetCommunityError::CommunityNotFound => Self::CommunityNotFound,
-            GetCommunityError::Internal => Self::Internal,
-        }
-    }
-}
+/// 閲覧可否はコミュニティ詳細と同じなので、失敗の分類も同じ
+pub type ListEventsError = GetCommunityError;
 
 /// イベント一覧。コミュニティ詳細と同じ可視性規則を適用し（閲覧不可なら CommunityNotFound）、
 /// DRAFT は作成者にだけ含める。
