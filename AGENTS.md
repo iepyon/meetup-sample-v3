@@ -45,15 +45,28 @@ Cargo workspace: `backend/`（axum API）, `frontend/`（Leptos SPA）, `e2e/`�
 
 ### Backend
 
-DDD bounded contexts。各コンテキストは `controller.rs` -> `usecases.rs` -> `models.rs`, `repository.rs`（+ `errors.rs`）の層構造。
+**Laravel の構成 + DDD の層**（axum の上に Laravel の流儀を自前で載せる。Laravel 風 Rust クレートを採用しなかった理由は [decision-log](docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md)）。依存の向きは `app`（HTTP）→ `application` → `domain` ← `infrastructure`。
 
-- `backend/src/auth/` — Authentication context (registration, login, JWT)
-- `backend/src/community/` — Community context (community CRUD, membership management)
-- `backend/src/event/` — Event context (event creation and lifecycle within a community)
-- `backend/src/shared/` — 共通基盤（エラー型 `ApiError`、検証 `validation.rs`、JWT `auth.rs`、レート制限/キャッシュ `middleware.rs`、Event Bus、OpenAPI `openapi.rs`）
-- `backend/src/infrastructure/` — SQLite 接続と `schema.sql`（起動時に冪等適用）
-- `backend/src/app.rs` — Composition Root（`AppState` とルーティング）
-- `backend/tests/api/` — HTTP 統合テスト（インメモリ SQLite）。テストのバイナリは 1 つ（`--test api`）で、観点ごとのモジュールに分ける: `main.rs`（mod 宣言）/ `auth.rs`（認証）/ `community.rs`（コミュニティ）/ `member.rs`（参加・脱退・ロール）/ `member_review.rs`（参加申請の審査）/ `member_list.rs`（メンバー一覧）/ `event.rs`（イベント）/ `http.rs`（404・405・413・415・セキュリティヘッダ・OpenAPI）/ `rate_limit.rs`（レート制限・Cache-Control）/ `spa.rs`（本番構成の SPA 配信）。共通ヘルパーは `common.rs`
+| パス | Laravel の対応 | 役割 |
+|---|---|---|
+| `backend/src/bootstrap/app.rs` | `bootstrap/app.php` | `Application::configure(state).with_throttle(..).with_frontend(..).create()` でルートとミドルウェアを組み立てる |
+| `backend/src/config/` | `config/*.php` / `.env` | 環境変数を型付きの `Config` にする（`JWT_SECRET` の検証もここ） |
+| `backend/src/routes/{api,web}.rs` | `routes/api.php` / `web.php` | URL → コントローラー |
+| `backend/src/app/http/controllers/` | `app/Http/Controllers` | `index` / `store` / `show` / `destroy` などのアクション関数 |
+| `backend/src/app/http/requests/` | `app/Http/Requests` | FormRequest（1 ルート = 1 型。検証ルールは `rules.rs`） |
+| `backend/src/app/http/resources/` | `app/Http/Resources` | JsonResource（`Serialize` 構造体で応答の形を固定） |
+| `backend/src/app/http/middleware/` | `app/Http/Middleware` | `Auth` extractor・レート制限・Cache-Control・セキュリティヘッダ・SPA 配信 |
+| `backend/src/app/policies/` | `app/Policies` | 認可（`CommunityPolicy::authorize_manage`） |
+| `backend/src/app/exceptions/` | `app/Exceptions` | `ApiError` とドメイン / ユースケースのエラー → HTTP の変換 |
+| `backend/src/app/providers/` | `app/Providers` | サービスコンテナ `AppState`（ポートにアダプタを結び付ける唯一の場所） |
+| `backend/src/application/{auth,community,event}/` | Actions | 1 ユースケース = 1 構造体 + `execute`（調整のみ） |
+| `backend/src/domain/{account,community,event,shared}/` | Domain | エンティティ・値オブジェクト・ドメインエラー・ドメインイベント・リポジトリ trait（axum / sqlx に依存しない） |
+| `backend/src/infrastructure/` | — | `database`（接続・マイグレーション）/ `persistence`（sqlx のリポジトリ）/ `security`（`JwtGuard`・`BcryptHasher`） |
+| `backend/src/support/` | `Illuminate\Support` | 日時の ISO 8601 変換など |
+| `backend/database/migrations/` | `database/migrations` | `sqlx::migrate!` で埋め込み、起動時に未適用分を適用 |
+| `backend/tests/feature/` | `tests/Feature` | HTTP テスト（1 バイナリ。`*_test.rs` を観点ごとに分ける） |
+| `backend/tests/unit/` | `tests/Unit` | ドメイン・Action（インメモリの偽リポジトリ）・FormRequest・設定のテスト |
+| `backend/tests/support/` | `Tests\TestCase` | `TestCase`（`get_json` / `post_json` / `acting_as`）・`TestResponse`（`assert_*`）・ファクトリ |
 
 ### Frontend
 
@@ -75,12 +88,13 @@ Rust 製のブラウザ E2E（`meetup-e2e`。chromiumoxide で Chrome DevTools P
 
 ## Core Patterns
 
-- **Result<T, E>** — ドメイン関数と UseCase の戻り値。`panic` / `unwrap` で失敗を表現しない
-- **Discriminated Union Errors** — コンテキストごとに `errors.rs` のドメインエラー enum（`CommunityNotFound` など）。`impl From<XxxError> for ApiError` で HTTP にマップする
-- **列挙型ドメイン値** — `CommunityVisibility` / `MemberRole` などは `models.rs` の enum（`as_str()` / `parse()`）。文字列リテラルを直書きしない
-- **検証は境界で** — `shared/validation.rs` が旧 OpenAPI バリデータ相当（400 `VALIDATION_ERROR`）。controller は 検証 → 認証 → 認可 → UseCase の順
-- **Event Bus** — In-memory `EventBus<E>` for cross-context side effects
-- **UseCase は orchestration only** — `Utc::now()` と ID 生成は controller から受け取る
+- **Result<T, E>** — ドメインのメソッドと Action の戻り値。`panic` / `unwrap` で失敗を表現しない
+- **Discriminated Union Errors** — 集約の不変条件違反はドメインのエラー（`MembershipError` / `EventScheduleError`）、ユースケースの失敗は Action ごとのエラー enum（`JoinCommunityError::AlreadyMember` など）。`app/exceptions/handler.rs` の `impl From<XxxError> for ApiError` で HTTP にマップする
+- **リポジトリはポート** — `domain/*/repository.rs` の trait（`fn ... -> impl Future + Send`）を `infrastructure/persistence` が sqlx で実装する。失敗は `RepositoryError`（`UniqueViolation` / `Unavailable`）に変換し、sqlx の型をドメインに漏らさない
+- **newtype ID と列挙型** — `AccountId` / `CommunityId` / `MemberId` / `EventId`（`entity_id!`）と `CommunityVisibility` / `MemberRole` など（`string_enum!`）。文字列リテラルを直書きしない
+- **FormRequest → Auth → Policy → Action → Resource** — controller の処理順。FormRequest は extractor として最後の引数に置き、検証（400）が認証（401）より先に走る。`Auth` extractor は拒否せず、`auth.authenticated()?` で 401 を返す
+- **EventDispatcher** — In-memory `EventDispatcher<E>`（`dispatch` / `listen`）for cross-context side effects
+- **Action は orchestration only** — `Utc::now()` と ID 生成は controller から受け取る
 
 ## Coding Conventions
 
@@ -102,8 +116,9 @@ Rust 製のブラウザ E2E（`meetup-e2e`。chromiumoxide で Chrome DevTools P
 
 ## Security
 
-- 認証: `shared/auth.rs` の `require_account`（認証必須・401）と `optional_account`（認証任意）を適切に使い分ける。JWT は HS256・24 時間有効。`JWT_SECRET` が未設定または 32 バイト未満なら起動しない（既定値へのフォールバック禁止。compose も既定値を持たず `.env` 必須）
-- 入力検証: `shared/validation.rs` で全 API エンドポイントを検証する
+- 認証: controller の引数に `Auth` extractor（`app/http/middleware/authenticate.rs`）を取り、認証必須なら `auth.authenticated()?`（401）、任意なら `auth.id()` を使い分ける。トークンの発行・検証は `infrastructure/security/jwt.rs` の `JwtGuard`。JWT は HS256・24 時間有効。`JWT_SECRET` が未設定または 32 バイト未満なら起動しない（既定値へのフォールバック禁止。compose も既定値を持たず `.env` 必須）
+- 入力検証: 全 API エンドポイントを FormRequest（`app/http/requests/`。ルールは `rules.rs`）で検証する
+- 認可: メンバー管理・イベント作成は `app/policies/community_policy.rs` を通す（ACTIVE な OWNER / ADMIN のみ。存在有無も漏らさず 403）
 - SQL は sqlx の **バインドパラメータのみ**（文字列連結禁止。SQL インジェクション防止）
 - エラーレスポンスにスタックトレースや DB エラー詳細を含めない（`Internal` は 500 + 固定文言。ログには種別のみ）
 - 機密ファイル（.env, credentials, *.pem, *.key）を読み書きしない
@@ -114,7 +129,7 @@ Rust 製のブラウザ E2E（`meetup-e2e`。chromiumoxide で Chrome DevTools P
 
 - フロントエンドのビルドには `trunk` と `wasm32-unknown-unknown` ターゲットが必要（Docker イメージには導入済み）
 - `trunk serve` は `/auth` `/communities` `/health` を backend (3000) へプロキシする（`frontend/Trunk.toml`）。本番は `FRONTEND_DIST=frontend/dist` を指定した backend が API と SPA を同一ポートで配信する（`Accept: text/html` のページ遷移は API と同じパスでも index.html を返す）
-- DB スキーマは `backend/src/infrastructure/schema.sql`。変更時は `CREATE TABLE IF NOT EXISTS` のため既存 DB には自動反映されない（開発 DB は削除して再作成する）
+- DB スキーマは `backend/database/migrations/*.sql`（sqlx のマイグレーション。ビルド時に埋め込み、起動時に未適用分だけを適用する）。スキーマを変えるときは**既存ファイルを編集せず新しいファイルを足す**（適用済みファイルのチェックサムが変わると起動に失敗する）
 - コミュニティ一覧は未ログイン時 PUBLIC のみ返す（旧 TS 実装は repository が visibility 条件を無視しており非公開も返していた。Rust 版で意図どおりに修正）
 - インメモリ SQLite は接続ごとに別 DB になるため、`:memory:` では接続プールを 1 本に固定している
 - `trunk` / `cargo` の初回ビルドは数分かかる

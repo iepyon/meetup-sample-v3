@@ -89,7 +89,7 @@ d bash -c "cd frontend && trunk build --release"             # frontend の本�
 ```bash
 # テスト
 cargo test --workspace
-cargo test -p meetup-backend           # backend のみ（単体 + tests/api/ の統合テスト）
+cargo test -p meetup-backend           # backend のみ（モジュール内 + tests/unit/ + tests/feature/）
 cargo test -p meetup-frontend          # frontend の純粋関数テスト
 
 # Lint（警告=エラー）
@@ -102,7 +102,7 @@ cargo check -p meetup-backend --all-targets
 cargo check -p meetup-frontend --target wasm32-unknown-unknown
 
 # 単一テスト（テスト名の部分一致）
-cargo test -p meetup-backend --test api 一覧は公開のみ
+cargo test -p meetup-backend --test feature 一覧は公開のみ
 
 # E2E（#[ignore] 付きなので --ignored で明示的に実行する）
 (cd frontend && trunk build --dist ../target/e2e-dist)
@@ -157,7 +157,7 @@ claude                   # Claude Code 起動（API キーまたは ~/.claude �
 
   | 変数 | 値 | 用途 |
   |---|---|---|
-  | `DATABASE_URL` | `file:./dev.db` | SQLite の DB ファイルパス（`WORK_DIR` 直下。worktree ごとに別ファイルで自然分離。backend がなければ作成し、起動時に `schema.sql` を冪等適用する） |
+  | `DATABASE_URL` | `file:./dev.db` | SQLite の DB ファイルパス（`WORK_DIR` 直下。worktree ごとに別ファイルで自然分離。backend がなければ作成し、起動時に `backend/database/migrations/` の未適用分を適用する） |
   | `JWT_SECRET` | `${JWT_SECRET:?…}`（必須・既定値なし） | JWT 署名鍵。リポジトリ直下の `.env` に 32 バイト以上のランダム値（例: `openssl rand -hex 32`）を書く。未設定なら compose 自体がエラーになり、backend も 32 バイト未満なら起動時に終了する（fail-fast） |
   | `ANTHROPIC_API_KEY` | `${ANTHROPIC_API_KEY:-}` | ホストの環境変数から引き渡し（未設定なら空） |
 
@@ -233,13 +233,14 @@ BACKEND_PORT=4100 FRONTEND_PORT=6100 \
 d bash -c "cargo fmt --all"                                 # 整形（review は --check のみ）
 d bash -c "cargo clippy --workspace --all-targets --fix --allow-dirty"   # clippy の自動修正
 d bash -c "cd frontend && trunk build --release"            # frontend の本番ビルド
-d bash -c "rm -f dev.db"                                    # 開発 DB を作り直す（次回 backend 起動時に schema.sql を再適用）
+d bash -c "rm -f dev.db"                                    # 開発 DB を作り直す（次回 backend 起動時にマイグレーションを全件適用）
 ```
 
 単一テストの実行（テスト名の部分一致）:
 
 ```bash
-d bash -c "cargo test -p meetup-backend --test api community::"       # backend/tests/api/community.rs
+d bash -c "cargo test -p meetup-backend --test feature community_test::"  # backend/tests/feature/community_test.rs
+d bash -c "cargo test -p meetup-backend --test unit domain::"            # backend/tests/unit/domain/
 d bash -c "cargo test -p meetup-backend 公開_GET_パス"                  # src 内の単体テスト（名前は describe!/test! の文字列を識別子にしたもの）
 d bash -c "cargo test -p meetup-frontend カテゴリ"                      # frontend/src/utils/tests.rs
 ```
@@ -313,7 +314,7 @@ git branch -d feature                                # ブランチ削除（マ�
 | worktree で品質ゲート（lefthook）が「コンテナが起動していません」で失敗 | その worktree の `./scripts/docker-worktree.sh <name> up` を先に実行しておく |
 | worktree を削除したのに Docker のコンテナ / volume が残る | `git worktree remove` は Docker を掃除しない。削除前に `./scripts/docker-worktree.sh <name> clean` を実行する |
 | `JWT_SECRET を .env に設定してください` で compose が失敗する / backend が `JWT_SECRET ...` で終了する | リポジトリ直下の `.env` に `JWT_SECRET=<openssl rand -hex 32 の出力>` を書き、`d up` でコンテナを作り直す。backend は 32 バイト未満の値でも起動しない |
-| DB を作り直したい / スキーマ変更が反映されない | `backend/src/infrastructure/schema.sql` は `CREATE TABLE IF NOT EXISTS` で冪等適用されるだけで、既存テーブルの変更（マイグレーション）は行わない。`d bash -c "rm -f dev.db"` で SQLite ファイルを削除してから backend を再起動する |
+| DB を作り直したい / スキーマ変更が反映されない | スキーマは `backend/database/migrations/` の sqlx マイグレーション（ビルド時に埋め込み、起動時に未適用分を適用）。変更は新しいファイルとして足す（適用済みファイルを編集するとチェックサム不一致で起動に失敗する）。作り直すときは `d bash -c "rm -f dev.db"` で SQLite ファイルを削除してから backend を再起動する |
 | `d e2e` が「SPA が見つからない」/ ブラウザが見つからないで失敗する | SPA は `target/e2e-dist` に置く前提（`E2E_FRONTEND_DIST` で上書き可）。`d e2e` は先に `trunk build` するので、`cargo test -p meetup-e2e` を直接実行したときは `(cd frontend && trunk build --dist ../target/e2e-dist)` を先に通す。ブラウザはイメージの `chromium` を自動検出する。古いイメージなら `d build` → `d up` で作り直す。別のブラウザを使うなら `CHROME=<実行ファイル>` を指定する |
 | `d dev` を起動したまま `d e2e` を実行してよいか | 問題ない。E2E は backend をテストごとに同一プロセス・空きポート・インメモリ SQLite で起動し、SPA も `target/e2e-dist` から配信するため、3000 / 5173・`dev.db`・`frontend/dist` のいずれも共有しない |
 | dev サーバを立てたのにブラウザから繋がらない | `trunk serve` が `--address 0.0.0.0` で起動しているか（`d dev` は付与済み。`frontend/Trunk.toml` の既定は `127.0.0.1`）、ポート publish（`3000` / `5173`）を確認。初回は wasm ビルド完了まで待つ |

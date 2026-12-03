@@ -84,7 +84,7 @@ go install github.com/evilmartians/lefthook@v1.10.4   # Docker イメージと�
 ## Project Structure
 
 ```
-backend/     axum API サーバー（auth / community / event / shared / infrastructure）
+backend/     axum API サーバー（Laravel の構成 + DDD: app / application / domain / infrastructure、tests/feature・tests/unit）
 frontend/    Leptos SPA（WebAssembly。Trunk でビルド）
 e2e/         E2E テスト（Rust。backend を同一プロセスで起動し、chromiumoxide でヘッドレス Chromium を操作）
 Cargo.toml   Cargo workspace（backend + frontend + e2e）

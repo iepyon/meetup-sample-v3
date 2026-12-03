@@ -6,8 +6,9 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
-use meetup_backend::infrastructure::connect;
-use meetup_backend::{AppState, create_app_with_frontend};
+use meetup_backend::config::ThrottleConfig;
+use meetup_backend::infrastructure::database;
+use meetup_backend::{AppState, Application};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 
@@ -34,14 +35,13 @@ impl TestServer {
             "{} に SPA がありません。先に frontend で `trunk build --dist ../target/e2e-dist` を実行してください（`d e2e` は自動で行う）",
             dist.display()
         );
-        let pool = connect("sqlite::memory:")
+        let pool = database::connect("sqlite::memory:")
             .await
             .expect("インメモリ SQLite に接続できること");
-        let app = create_app_with_frontend(
-            AppState::new(pool, JWT_SECRET),
-            false,
-            Some(dist.to_string_lossy().into_owned()),
-        );
+        let app = Application::configure(AppState::new(pool, JWT_SECRET))
+            .with_throttle(ThrottleConfig::disabled())
+            .with_frontend(Some(dist.to_string_lossy().into_owned()))
+            .create();
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("空きポートをバインドできること");

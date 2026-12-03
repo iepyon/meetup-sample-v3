@@ -23,7 +23,7 @@ cargo test -p meetup-e2e -- --ignored
 | ファイル | 役割 |
 |---------|------|
 | `src/lib.rs` | `E2e::start()` — テストごとにサーバ + 専用プロファイルの Chromium + ページを用意。`Deref` で `Page` の操作を呼べる |
-| `src/server.rs` | `create_app_with_frontend` をインメモリ SQLite・`127.0.0.1:0`・レート制限無効で起動し、SPA を同一オリジンで配信 |
+| `src/server.rs` | `Application::configure(..).with_throttle(ThrottleConfig::disabled()).with_frontend(..)` をインメモリ SQLite・`127.0.0.1:0`・レート制限無効で起動し、SPA を同一オリジンで配信 |
 | `src/page.rs` | Playwright 風の `Page` / `Locator`。操作とアサーションは自動待機（既定 10 秒ポーリング） |
 | `src/locator.js` | ページ内で評価するロケーター本体（role / label / text / css と `has` 絞り込み） |
 | `src/flows.rs` | 共通の操作手順（登録・ログイン・ログアウト・コミュニティ作成・API での参加申請など） |
