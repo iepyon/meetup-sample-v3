@@ -47,6 +47,10 @@ const ROUTED_METHODS: [Method; 5] = [
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// 1 リクエストの処理（ボディの受信を含む）の上限
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 1 本の接続の寿命（keep-alive を含む）。超えたら新しいリクエストを受けずに閉じる
+const CONNECTION_LIFETIME: Duration = Duration::from_secs(60);
+/// 寿命が来たとき、処理中の応答の送信を待つ猶予
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// 同時に扱う接続数の上限。超えた分は空くまで accept しない
 const MAX_CONNECTIONS: usize = 1024;
 /// accept の失敗（ファイル記述子の枯渇など）が続くときに CPU を使い切らないための待ち
@@ -73,8 +77,13 @@ impl HttpKernel {
         let dispatcher: BoxedHandler = Box::new(move |req: Request| {
             let router = Arc::clone(&router);
             let fallback = fallback.clone();
-            Box::pin(async move { dispatch(&router, &fallback, req).await })
-                as Pin<Box<dyn Future<Output = Response> + Send>>
+            // ボディの受信を含むコントローラーの処理に時間制限をかける。チェーンの最内側に置くので、
+            // 408 にもセキュリティヘッダなどのミドルウェアが効く
+            Box::pin(async move {
+                tokio::time::timeout(REQUEST_TIMEOUT, dispatch(&router, &fallback, req))
+                    .await
+                    .unwrap_or_else(|_| Err(request_timeout()))
+            }) as Pin<Box<dyn Future<Output = Response> + Send>>
         });
         Self {
             middleware: Arc::new(middleware),
@@ -97,12 +106,11 @@ impl HttpKernel {
         }
         let mut chain = MiddlewareChain::new();
         chain.extend(self.middleware.iter().cloned());
-        let handled = chain.execute(Request::new(req), Arc::clone(&self.dispatcher));
-        let res = match tokio::time::timeout(REQUEST_TIMEOUT, handled).await {
-            Ok(res) => res.unwrap_or_else(|res| res),
-            Err(_) => request_timeout(),
-        }
-        .into_hyper();
+        let res = chain
+            .execute(Request::new(req), Arc::clone(&self.dispatcher))
+            .await
+            .unwrap_or_else(|res| res)
+            .into_hyper();
         if is_head {
             let (parts, _) = res.into_parts();
             return hyper::Response::from_parts(parts, FerroBody::Full(Full::new(Bytes::new())));
@@ -124,18 +132,32 @@ impl HttpKernel {
             };
             let kernel = self.clone();
             tokio::spawn(async move {
-                let service = service_fn(move |req| {
-                    let kernel = kernel.clone();
-                    async move { Ok::<_, Infallible>(kernel.handle(req, peer).await) }
-                });
-                // 接続ごとの失敗（クライアントの切断・タイムアウトなど）はサーバ全体に影響させない
-                let _ = hyper::server::conn::http1::Builder::new()
-                    .timer(TokioTimer::new())
-                    .header_read_timeout(HEADER_READ_TIMEOUT)
-                    .serve_connection(TokioIo::new(stream), service)
-                    .await;
+                kernel.serve_connection(stream, peer).await;
                 drop(slot);
             });
+        }
+    }
+
+    /// 1 本の接続を処理する。接続の寿命に上限を設け、応答を受け取らない・keep-alive で居座る
+    /// クライアントにも枠を占有させ続けない（hyper には書き込みのタイムアウトが無いため）
+    async fn serve_connection(self, stream: tokio::net::TcpStream, peer: SocketAddr) {
+        let service = service_fn(move |req| {
+            let kernel = self.clone();
+            async move { Ok::<_, Infallible>(kernel.handle(req, peer).await) }
+        });
+        let conn = hyper::server::conn::http1::Builder::new()
+            .timer(TokioTimer::new())
+            .header_read_timeout(HEADER_READ_TIMEOUT)
+            .serve_connection(TokioIo::new(stream), service);
+        tokio::pin!(conn);
+        // 接続ごとの失敗（クライアントの切断・タイムアウトなど）はサーバ全体に影響させない
+        tokio::select! {
+            _ = conn.as_mut() => {}
+            () = tokio::time::sleep(CONNECTION_LIFETIME) => {
+                // 処理中の応答は猶予の間だけ待ち、それでも終わらなければ切る
+                conn.as_mut().graceful_shutdown();
+                let _ = tokio::time::timeout(SHUTDOWN_GRACE, conn).await;
+            }
         }
     }
 }

@@ -3,7 +3,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ferro::{Middleware, Next, Request, Response, async_trait};
+use ferro::{HttpResponse, Middleware, Next, Request, Response, async_trait};
 use http::{HeaderMap, Method, StatusCode};
 
 use crate::app::exceptions::ApiError;
@@ -112,13 +112,15 @@ fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+/// 429。制限中のクライアントに keep-alive で接続を持たせ続けないよう、接続も閉じる
 fn too_many_requests() -> Response {
-    Err(ApiError::new(
+    let res: HttpResponse = ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
         "TOO_MANY_REQUESTS",
         "リクエストが多すぎます。しばらく待ってください",
     )
-    .into())
+    .into();
+    Err(res.header("connection", "close"))
 }
 
 /// レート制限（Laravel の `throttle` ミドルウェア相当）。

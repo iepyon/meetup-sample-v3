@@ -132,7 +132,7 @@ Rust 製のブラウザ E2E（`meetup-e2e`。chromiumoxide で Chrome DevTools P
 - `trunk serve` は `/auth` `/communities` `/health` を backend (3000) へプロキシする（`frontend/Trunk.toml`）。本番は `FRONTEND_DIST=frontend/dist` を指定した backend が API と SPA を同一ポートで配信する（`Accept: text/html` のページ遷移は API と同じパスでも index.html を返す）
 - DB スキーマは `backend/database/migrations/*.sql`（sqlx のマイグレーション。ビルド時に埋め込み、起動時に未適用分だけを適用する）。スキーマを変えるときは**既存ファイルを編集せず新しいファイルを足す**（適用済みファイルのチェックサムが変わると起動に失敗する）
 - コミュニティ一覧は未ログイン時 PUBLIC のみ返す（旧 TS 実装は repository が visibility 条件を無視しており非公開も返していた。Rust 版で意図どおりに修正）
-- ferro-rs は `=0.3.10` に固定している（pre-1.0 でマイナー版ごとに破壊的変更がある）。`default-features = false` で使い、ferro の `Server` / `TestClient` は使わない（405・413・415・HEAD・接続元 IP・停止シグナルでの新規受付の停止・slowloris 対策（ヘッダ 10 秒 / リクエスト 30 秒 / 同時 1024 接続）を `HttpKernel` が担う。処理中の接続の完了は待たない）。ボディ付きリクエストは `Content-Length` 必須（chunked は 411）。ボディの長さは hyper が解析した値（`BodyLength`）で判定する
+- ferro-rs は `=0.3.10` に固定している（pre-1.0 でマイナー版ごとに破壊的変更がある）。`default-features = false` で使い、ferro の `Server` / `TestClient` は使わない（405・413・415・HEAD・接続元 IP・停止シグナルでの新規受付の停止・slowloris 対策（ヘッダ 10 秒 / リクエスト 30 秒 / 接続の寿命 60 秒 / 同時 1024 接続 / 429 で切断）を `HttpKernel` が担う。処理中の接続の完了は待たない）。ボディ付きリクエストは `Content-Length` 必須（chunked は 411）。ボディの長さは hyper が解析した値（`BodyLength`）で判定する
 - インメモリ SQLite は接続ごとに別 DB になるため、`:memory:` では接続プールを 1 本に固定している
 - `trunk` / `cargo` の初回ビルドは数分かかる
 - E2E のブラウザは自動検出（Docker は Debian の `chromium`、CI はランナーの Google Chrome）。`CHROME=<実行ファイル>` で差し替えられる。SPA は `d e2e` が毎回 `target/e2e-dist` にビルドし直す（`d dev` の `frontend/dist` とは別）

@@ -13,6 +13,18 @@ describe!("レート制限とキャッシュ", {
             assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
         });
 
+        test!("429 では keep-alive をやめて接続を閉じる", async {
+            let case = TestCase::build(|app| app).await;
+            for _ in 0..60 {
+                case.get_json("/communities").await;
+            }
+            case.get_json("/communities")
+                .await
+                .assert_error(StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_REQUESTS")
+                .assert_header("connection", "close")
+                .assert_header("x-content-type-options", "nosniff");
+        });
+
         test!("ログインは短時間に繰り返すと 429 になる", async {
             let case = TestCase::build(|app| app).await;
             let mut last = StatusCode::OK;

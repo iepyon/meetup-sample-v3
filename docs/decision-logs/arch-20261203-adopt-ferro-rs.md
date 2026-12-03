@@ -40,7 +40,7 @@ ferro に無い HTTP の振る舞いは `HttpKernel` とミドルウェアで補
 - メソッド不一致は 405 + `Allow`（OPTIONS も 405。ferro は 204 を合成する）。HEAD は GET として処理してボディを捨てる
 - ボディの上限は `Content-Length` で判定して 413。長さのない chunked ボディは上限を検査できないため 411 `LENGTH_REQUIRED`（axum 版は上限まで読んでいた）
 - ボディの有無と長さはヘッダの文字列ではなく hyper が解析したフレーミング（`size_hint`）を `BodyLength` として渡して判定する。`Transfer-Encoding` を重ね、先頭に読めない値を置くと ferro の `header()` では見えず、ferro の `collect_body` が上限なしで読むためメモリを枯渇させられた（セキュリティレビューで検出）
-- 自前の受付ループには slowloris 対策を入れる: ヘッダ読み取り 10 秒（hyper の `TokioTimer` + `header_read_timeout`）、1 リクエスト 30 秒（超過は 408 `REQUEST_TIMEOUT`）、同時接続 1024 本（セマフォ）、accept 失敗時は 100ms 待つ
+- 自前の受付ループには slowloris 対策を入れる: ヘッダ読み取り 10 秒（hyper の `TokioTimer` + `header_read_timeout`）、1 リクエスト 30 秒（ミドルウェアチェーンの最内側。超過は 408 `REQUEST_TIMEOUT` でセキュリティヘッダも付く）、接続の寿命 60 秒（猶予 5 秒で graceful に閉じる。hyper には書き込みのタイムアウトが無く、応答を受け取らないクライアントや keep-alive で居座るクライアントが枠を占有し続けるのを防ぐ）、同時接続 1024 本（セマフォ）、429 は `Connection: close`、accept 失敗時は 100ms 待つ
 - どのルートにも一致しなければ 404 の JSON、SPA 配信時は静的ファイル（`..` で外に出るパスは解決しない）
 - ルートパラメータは ferro がデコードしないため `support/url.rs` でパーセントデコードする（不正な UTF-8 は 400）
 
