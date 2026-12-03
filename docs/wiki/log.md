@@ -2,6 +2,21 @@
 
 追記専用。形式は [SCHEMA.md](SCHEMA.md) 参照。最新エントリの HEAD SHA が次回 `/wiki sync` の差分起点。
 
+## [2026-12-03] ingest | backend を Laravel 風構成 + DDD の層（bootstrap / config / routes / app / application / domain / infrastructure）に組み替え (HEAD: 275bb32)
+
+- 出典: `docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md`、更新済みの `AGENTS.md`（Architecture > Backend・Core Patterns）・`docs/conventions/{coding,testing}.md`、作業ツリー上の `backend/src/`・`backend/database/migrations/`・`backend/tests/{feature,unit,support}`・`e2e/src/server.rs`。HEAD の 275bb32 には未コミットのため、`verified` は 275bb32 にしているが突合対象は作業ツリー（コミット後に `/wiki sync` で再確認すること）
+- 新規: patterns/laravel-style-layout.md（層と依存の向き・1 リクエストの流れ・エンドポイント追加手順）, patterns/repository-port.md（リポジトリ trait・`RepositoryError`・`db_error`・偽リポジトリ）
+- 更新（全面書き換え）: contexts/backend-auth.md, contexts/backend-community.md, contexts/backend-event.md, contexts/backend-shared.md（旧 `shared/` の解体先を「共有カーネルと横断基盤」として整理）, contexts/backend-infrastructure.md（schema.sql → `sqlx::migrate!`、`tests/api` → `tests/{feature,unit,support}`）, patterns/branded-types.md（「未採用」→ newtype ID `entity_id!` と値オブジェクト `Email`）, patterns/discriminated-union-errors.md（ドメインエラーとユースケースエラーの 2 段、`handler.rs` に集約）, patterns/event-bus.md（`EventBus` → `EventDispatcher`、publish/subscribe → dispatch/listen。ファイル名は据え置き）, patterns/openapi-driven-validation.md（`shared/validation.rs` → FormRequest + `rules.rs`。ファイル名は据え置き）, patterns/readonly-interface.md（free function → `&self` の遷移メソッド）, patterns/result-type.md, patterns/schema-derived-types.md, domain/auth/account.md, domain/community/community.md, domain/community/community-member.md, domain/community/membership-rules.md, domain/event/event.md
+- 更新（部分）: domain/event/event-lifecycle.md, domain/glossary.md（パス更新・`MembershipError` / `EventScheduleError` の表と弁別 2 件を追加）, domain/domain-events.md（発行元を Action に、`EventCreatedEvent` → `EventCreated`、`MembershipChanged`）, domain/notification/notification.md（1 行）, infra/ci-quality-gates.md（層依存の規約）, infra/docker-dev.md（E2E の起動 API）, index.md
+- 名前の対応（旧 → 新）: `create_*_command` / `*_query` 関数 → Action 構造体の `execute`、`require_community_role` → `CommunityPolicy::authorize_manage`、`require_account` / `optional_account` → `Auth` extractor（`authenticated()?` / `id()`）、`error_mappings.rs` → `app/exceptions/handler.rs`、`create_app(state, bool)` → `Application::configure(..).with_throttle(..).with_frontend(..).create()`、`infrastructure::connect` → `infrastructure::database::connect`、`MAX_COMMUNITIES_PER_USER` → `MAX_COMMUNITIES_PER_ACCOUNT`
+- 矛盾検出（今回の組み替え以前から wiki がコードとずれていたもの。今回コードに合わせて修正）:
+  - community-member.md の「reject は status / role を検査しない」→ 旧コードでも `CannotRejectOwner` / `MemberNotPending` を検査していた（現在は `ensure_rejectable`）
+  - backend-community.md / membership-rules.md の「メンバー一覧は ACTIVE のみ」→ 審査できる閲覧者（ACTIVE な OWNER / ADMIN）には PENDING も先頭に含める
+  - backend-event.md の「イベント一覧は usecase を経由せず、コミュニティの可視性を確認しない」→ 旧コードでも `list_events_query` 経由で、現在は `ListEvents` が `GetCommunity` で PRIVATE を 404 にする
+  - account.md の「登録パスワードは 1 文字以上」→ 登録は 8 文字以上・72 バイト以下（ログインは 1 文字以上）
+  - backend-shared.md にログイン・登録の `auth` レート制限バケット（20 回/分）の記載が無かった
+- wiki 外で古いまま（報告のみ・未編集）: `docs/remaining-items.md`（`community/usecases.rs` の分割・`backend/tests/api/member.rs`・`shared::auth::validate_jwt_secret`・`community/access.rs` などの旧パス）、`.claude/skills/wiki/SKILL.md`（`composition.ts` / 認可 middleware の記述）
+
 ## [2026-11-27] ingest | テストの配置を整理（統合テストを tests/api/ の観点別モジュールに、長い単体テストを <モジュール>/tests.rs に） (HEAD: 585ee34)
 
 - 出典: ブランチ test/split-test-files の `backend/tests/api/`（main.rs・common.rs・観点別モジュール）と、`backend/src/{shared/auth,shared/middleware,community/models}/tests.rs`・`frontend/src/{types,utils}/tests.rs`

@@ -1,55 +1,74 @@
 ---
 type: context
 title: community (backend)
-description: コミュニティ CRUD とメンバーシップ管理（参加・脱退・承認・拒否）。UseCase は command / query 関数、メンバー一覧は Read モデル
+description: コミュニティ作成・閲覧とメンバーシップ管理（参加・脱退・承認・拒否）。Action 構造体 + CommunityPolicy、メンバー一覧は Read モデル
 tags: [backend, community, membership]
 sources:
-  - backend/src/community
-  - backend/src/app.rs
-  - docs/decision-logs/arch-20261127-rewrite-in-rust.md
-verified: 5891e84
+  - backend/src/routes/api.rs
+  - backend/src/app/http/controllers/community_controller.rs
+  - backend/src/app/http/controllers/community_member_controller.rs
+  - backend/src/app/http/controllers/member_application_controller.rs
+  - backend/src/app/http/requests/community.rs
+  - backend/src/app/http/resources/community_resource.rs
+  - backend/src/app/http/resources/member_resource.rs
+  - backend/src/app/policies/community_policy.rs
+  - backend/src/application/community
+  - backend/src/domain/community
+  - backend/src/infrastructure/persistence/community_repository.rs
+  - backend/src/infrastructure/persistence/community_member_repository.rs
+  - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
+verified: 275bb32
 ---
 
 # community (backend)
 
-コミュニティの CRUD とメンバーシップ管理を担う中核 bounded context。層は `controller.rs` → `usecases.rs` → `models.rs` / `repository.rs`、エラーとドメインイベントは `errors.rs`。
+コミュニティの作成・閲覧とメンバーシップ管理を担う中核 bounded context。層の構成は [Laravel 風構成](../patterns/laravel-style-layout.md)。
 
-## エンドポイント
+## エンドポイント（ルートは `routes/api.rs`）
 
-すべて `community/controller.rs` のハンドラ。ルートは `backend/src/app.rs` の `create_app` で登録する。
+| メソッド | パス | controller::関数 | FormRequest | 認証 / 認可 | 内容 |
+|---|---|---|---|---|---|
+| GET | /communities | `community_controller::index` | `IndexCommunityRequest` | 任意（`member=me` のときだけ `authenticated()?`） | 一覧（`category` / `member=me` / `limit` / `offset`）。`member=me` 以外は **PUBLIC のみ** |
+| POST | /communities | `community_controller::store` | `StoreCommunityRequest` | 必須 | 作成（201。検証 400 → 認証 401 の順） |
+| GET | /communities/{id} | `community_controller::show` | `CommunityRequest` | 任意（`auth.id()`） | 詳細（PRIVATE は ACTIVE メンバーのみ。それ以外は 404） |
+| GET | /communities/{id}/members | `community_member_controller::index` | `IndexMemberRequest` | 任意 | メンバー一覧（Read モデル） |
+| POST | /communities/{id}/members | `community_member_controller::store` | `CommunityRequest` | 必須 | 参加（201） |
+| DELETE | /communities/{id}/members/me | `community_member_controller::destroy_me` | `CommunityRequest` | 必須 | 自分の脱退 |
+| DELETE | /communities/{id}/members/{memberId} | `community_member_controller::destroy` | `MemberRequest` | 必須 | メンバー ID 指定の脱退（本人のメンバー ID のみ有効） |
+| PATCH | /communities/{id}/members/{memberId}/approve | `member_application_controller::approve` | `MemberRequest` | 必須 + `CommunityPolicy::authorize_manage` | 承認 |
+| PATCH | /communities/{id}/members/{memberId}/reject | `member_application_controller::reject` | `MemberRequest` | 必須 + `CommunityPolicy::authorize_manage` | 拒否（204） |
 
-| メソッド | パス | 認証 | 内容 |
-|---|---|---|---|
-| POST | /communities | `require_account` | 作成（検証 400 → 認証 401 の順） |
-| GET | /communities | `optional_account` | 一覧（`?member=me` / `?category` / `limit` / `offset`）。`member=me` は認証必須（401）。**それ以外は PUBLIC のみ** |
-| GET | /communities/{id} | `optional_account` | 取得（PRIVATE はメンバーのみ。それ以外は 404） |
-| POST | /communities/{id}/members | `require_account` | 参加（201） |
-| DELETE | /communities/{id}/members/me | `require_account` | 自身の脱退 |
-| DELETE | /communities/{id}/members/{member_id} | `require_account` | メンバー ID 指定の脱退（本人のメンバー ID のみ有効） |
-| GET | /communities/{id}/members | `optional_account` | メンバー一覧（Read モデル） |
-| PATCH | /communities/{id}/members/{member_id}/approve | `require_account` + `require_community_role` | 承認 |
-| PATCH | /communities/{id}/members/{member_id}/reject | `require_account` + `require_community_role` | 拒否（204） |
+path の `{id}` / `{memberId}` は FormRequest の `uuid_param` で UUID 形式を検証し（違反は 400 `VALIDATION_ERROR`）、`CommunityId` / `MemberId` に包む。
 
-path の `{id}` / `{member_id}` は `uuid_param` で UUID 形式を検証し、違反は 400 `VALIDATION_ERROR`。
+## Action（application/community/）
 
-## usecases（community/usecases.rs）
+1 ユースケース = 1 構造体で、依存（ポートと `EventDispatcher`）をフィールドに持ち `execute` で調整だけを行う。
 
-UseCase は `Ctx { communities, members, bus }`（リポジトリと Event Bus への参照）を受け取る関数。ドメインロジックは `models.rs` に委譲する。
+| Action | フィールド | 内容 |
+|---|---|---|
+| `CreateCommunity` | `communities`, `events` | 上限 `MAX_COMMUNITIES_PER_ACCOUNT = 10`（`count_owned_by`）→ 名前重複（`find_by_name`）→ `Community::create` → `save_with_owner` → `CommunityCreated`。上限チェックを先に行う（上限到達後に名前の存在確認だけを試せないように） |
+| `GetCommunity` | `communities`, `members` | PUBLIC はそのまま。PRIVATE は `find_membership` → `Community::is_visible_to` で判定し、不可なら `CommunityNotFound` |
+| `ListCommunities` | `communities` | `ListCommunitiesQuery { category, member_of, page }`。`member_of` 未指定なら `CommunityFilter.visibility = Public` |
+| `JoinCommunity` | `communities`, `members`, `events` | 既存 membership で `AlreadyMember` → `community.admit(..)` → `save` → PUBLIC は `MemberJoined`、PRIVATE は `MemberApplicationSubmitted` |
+| `LeaveCommunity` | `communities`, `members`, `events` | 本人の membership を取得（`member_id` 指定時は一致を照合、違えば `MemberNotFound`）→ `ensure_can_leave` → `delete` → `MemberLeft` |
+| `ApproveMember` / `RejectMember` | `communities`, `members`, `events` | `review.rs` の `find_review_target`（対象が URL のコミュニティに属するか照合）→ `approve()` / `ensure_rejectable()` → `save` / `delete` → `MemberApproved` / `MemberRejected` |
+| `ListMembers` | `communities`, `members` | 可視性判定（`GetCommunity` と同じ規則）→ `paginate_listings`。PENDING は審査できる閲覧者（`can_review_applications`）にだけ含め、`MemberListItem.expose_account_id` は閲覧者が ACTIVE メンバーのときだけ真 |
 
-- **command**: `create_community_command`（名前重複・上限 `MAX_COMMUNITIES_PER_USER = 10` を確認 → `create_community()` → `save_with_owner`（コミュニティとオーナーを 1 トランザクションで保存））、`join_community_command`（PUBLIC は即 ACTIVE、PRIVATE は PENDING）、`leave_community_command`（OWNER は脱退不可）、`approve_member_command`、`reject_member_command`（レコード削除。対象が当該コミュニティに属するか照合）
-- **query**: `get_community_query`（可視性判定つき）、`list_communities_query`（`member_account_id` 指定なら所属コミュニティ、未指定なら `visibility = PUBLIC` を repository に渡す）、`list_members_read_query`（`accountId` は ACTIVE メンバーのみ露出しアカウント列挙を防止）
+承認・拒否の入力は `ReviewMemberCommand { community_id, member_id, now }`。審査権限は呼び出し側（Policy）で確認済みである前提。
 
-## ドメインイベント（発行のみ、購読者ゼロ）
+## 認可（app/policies/community_policy.rs）
 
-`AppState.community_events`（`EventBus<CommunityDomainEvent>`）を `Ctx.bus` に渡す。発行: `CommunityCreated` / `MemberJoined` / `MemberApplicationSubmitted` / `MemberLeft` / `MemberApproved` / `MemberRejected`（`CommunityDomainEvent` は `errors.rs` に定義）。詳細は [Event Bus](../patterns/event-bus.md)。
+`CommunityPolicy { members }.authorize_manage(&community_id, &account_id)` — `find_membership` の結果が `has_active_role(MANAGER_ROLES)`（ACTIVE な OWNER / ADMIN）でなければ 403 `FORBIDDEN`。非メンバー・ロール不足・PENDING・コミュニティ不在を区別しない（存在を漏らさない）。承認・拒否（`member_application_controller::authorize_review`）とイベント作成（[event](backend-event.md)）が使う。
+
+## ドメインイベント（発行のみ、リスナーゼロ）
+
+`state.community_events()`（`EventDispatcher<CommunityDomainEvent>`）を各 Action の `events` に渡す。`CommunityDomainEvent`（`domain/community/events.rs`）= `CommunityCreated` / `MemberJoined` / `MemberApplicationSubmitted` / `MemberLeft` / `MemberApproved` / `MemberRejected`。メンバーシップ系は共通ペイロード `MembershipChanged`。詳細は [Event Bus](../patterns/event-bus.md)。
 
 ## 特記
 
-- **Composition Root は `app.rs` の `AppState`**（`pool` / `jwt_secret` / 2 つの Event Bus）。controller の `Repos::new(&state)` がハンドラごとにリポジトリを組み立て、`Repos::ctx` で `Ctx` にする
-- **認可は controller 層**: `require_community_role(repos, community_id, account_id, MANAGER_ROLES)`（`MANAGER_ROLES` = OWNER / ADMIN）。メンバーでない・ロール不足・コミュニティ不在はいずれも 403 `FORBIDDEN` で、存在を漏らさない
-- **メンバー一覧は SQL で名前を JOIN した Read モデル**（`CommunityMemberRepository::list_active_with_names` → `MemberReadRow`）。作成日時の昇順で ACTIVE のみ返す。集約を経由しない点が「UseCase は集約を操作する」という通常形からの意図的な逸脱
-- 一覧の `find_all` は `QueryBuilder` で条件を組み立て、値はすべて `push_bind` する
-- [event コンテキスト](backend-event.md)がこのコンテキストの `CommunityRepository`・`Repos`・`require_community_role`・`MANAGER_ROLES` を直接 import して再利用している（依存方向: event → community）
+- **メンバー一覧は SQL で名前を JOIN した Read モデル**（`CommunityMemberRepository::paginate_listings` → `MemberListing`）。PENDING を先頭、同じ状態の中は作成日時の昇順（審査対象がページングで埋もれないように）。応答は `MemberListingResource`（`accountId` は `skip_serializing_if`）
+- 一覧の `paginate` は `QueryBuilder` で条件を組み立て、値はすべて `push_bind`。作成日時の降順
+- 依存方向 event → community: `ListEvents` が `GetCommunity` を、event の controller が `CommunityPolicy` を再利用する
 
 ## 関連
 

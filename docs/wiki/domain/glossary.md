@@ -4,16 +4,20 @@ title: ユビキタス言語（用語集）
 description: ドメイン用語の日本語⇔コード上の英語名の対応表
 tags: [glossary, ubiquitous-language]
 sources:
-  - backend/src/community/models.rs
-  - backend/src/event/models.rs
-  - backend/src/infrastructure/schema.sql
+  - backend/src/domain/community/model.rs
+  - backend/src/domain/community/member.rs
+  - backend/src/domain/community/errors.rs
+  - backend/src/domain/event/model.rs
+  - backend/src/domain/event/errors.rs
+  - backend/src/domain/shared/event_dispatcher.rs
+  - backend/database/migrations/20261203000000_create_initial_tables.sql
   - docs/eventstorming/eventstorming-20260712-1141.dml.yaml
-verified: 5891e84
+verified: 275bb32
 ---
 
 # ユビキタス言語（用語集）
 
-コードの列挙型はすべて `string_enum!` マクロ（backend。frontend は `api_enum!`）の 1 箇所の定義から導出する（[Schema-derived types](../patterns/schema-derived-types.md)。ハードコード文字列禁止）。コード上の型名は backend の `community/models.rs` / `event/models.rs` のもの。
+コードの列挙型はすべて `string_enum!` マクロ（backend。frontend は `api_enum!`）の 1 箇所の定義から導出する（[Schema-derived types](../patterns/schema-derived-types.md)。ハードコード文字列禁止）。コード上の型名は backend の `domain/community/model.rs` / `domain/community/member.rs` / `domain/event/model.rs` のもの。ID は newtype（`AccountId` / `CommunityId` / `MemberId` / `EventId`。[Branded Types](../patterns/branded-types.md)）。
 
 ## 集約・エンティティ
 
@@ -32,7 +36,9 @@ verified: 5891e84
 | 用語 | 意味 |
 |---|---|
 | `Event` 集約 | 勉強会イベント（コミュニティ配下で開催されるもの）。[Event 集約](event/event.md) |
-| ドメインイベント | Event Bus に publish される「起きた事実」の記録。[ドメインイベント一覧](domain-events.md) |
+| ドメインイベント | `EventDispatcher`（旧称 Event Bus）に dispatch される「起きた事実」の記録。[ドメインイベント一覧](domain-events.md) |
+| `EventDispatcher` vs `event_events` | `EventDispatcher<E>` はディスパッチャの型。`AppState::event_events()` は「Event コンテキスト用のディスパッチャ」（`community_events()` と対）で、`Event` 集約の一覧ではない |
+| ドメインエラー vs ユースケースエラー | ドメインエラー（`MembershipError` / `EventScheduleError`）は集約の不変条件違反。ユースケースエラー（`JoinCommunityError` など）は Action の失敗で、前者を `Membership(..)` / `Schedule(..)` として包む（[Discriminated Union Errors](../patterns/discriminated-union-errors.md)） |
 | `EventCreated` | 「Event 集約が作成された」ことを表すドメインイベント（両者が交差する例） |
 | キャンセル（参加） vs 中止（イベント） | `Participation` の「キャンセル」は参加の取りやめ（`CancelParticipation`）。`Event` の「中止」はイベント自体の取り止め（`CancelEvent`）。英語も別（cancel-participation / cancel-event）で、CS の表記ゆれの温床 |
 | 承認 vs 確定 | 同一の瞬間を指す二面語。主催者視点の操作が「承認」（`ApproveParticipations`）、参加者視点の結果が「確定」（`ParticipationApproved` = 参加が確定した）。ラベル差は意図的 |
@@ -103,6 +109,26 @@ DML `meetup-20260712` 由来。コード未実装。[Notification 集約](notifi
 | `REMINDER` | 開催日接近リマインダー |
 | `SURVEY` | アンケート依頼 |
 | `EVENT_CANCELLED` | 中止のお知らせ |
+
+## MembershipError（メンバーシップの不変条件違反）
+
+`domain/community/errors.rs`。すべて 422。
+
+| 値 | 意味 | HTTP code |
+|---|---|---|
+| `OwnerCannotLeave` | オーナーは脱退できない | `OWNER_CANNOT_LEAVE` |
+| `AlreadyActive` | 既に ACTIVE のメンバーは承認できない | `MEMBER_ALREADY_ACTIVE` |
+| `CannotRejectOwner` | オーナーは拒否できない | `CANNOT_REJECT_OWNER` |
+| `NotPending` | 承認待ち以外は拒否できない | `MEMBER_NOT_PENDING` |
+
+## EventScheduleError（日程の不変条件違反）
+
+`domain/event/errors.rs`。すべて 422。
+
+| 値 | 意味 | HTTP code |
+|---|---|---|
+| `StartsInPast` | 開始日時が現在以前 | `EVENT_DATE_IN_PAST` |
+| `EndsBeforeStart` | 終了日時が開始日時以前 | `EVENT_END_BEFORE_START` |
 
 ## 権限まわり
 
