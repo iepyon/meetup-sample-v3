@@ -10,8 +10,7 @@ description = "Browser E2E tests for the Meetup app (chromiumoxide / Chrome DevT
 
 [dependencies]
 meetup-backend = { path = "../backend" }
-axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync"] }
 chromiumoxide = "0.9"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }

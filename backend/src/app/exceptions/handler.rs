@@ -1,0 +1,222 @@
+//! ドメイン / ユースケースのエラーを HTTP の `ApiError` に変換する（Laravel の例外ハンドラ相当）。
+//! 内部エラーは詳細を返さず 500 にする（ログはリポジトリのアダプタが種別だけを出している）。
+
+use http::StatusCode;
+
+use super::ApiError;
+use crate::application::auth::{GetAccountError, LoginError, RegisterAccountError};
+use crate::application::community::{
+    CreateCommunityError, GetCommunityError, JoinCommunityError, LeaveCommunityError,
+    ListCommunitiesError, ListMembersError, ReviewMemberError,
+};
+use crate::application::event::CreateEventError;
+use crate::domain::community::MembershipError;
+use crate::domain::event::EventScheduleError;
+use crate::domain::shared::RepositoryError;
+
+fn community_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "COMMUNITY_NOT_FOUND",
+        "コミュニティが見つかりません",
+    )
+}
+
+fn member_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "MEMBER_NOT_FOUND",
+        "メンバーが見つかりません",
+    )
+}
+
+fn unprocessable(code: &'static str, message: &'static str) -> ApiError {
+    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, code, message)
+}
+
+// ------------------------------------------------------------
+// ドメインの不変条件違反（422）
+// ------------------------------------------------------------
+
+/// Policy など HTTP 層からポートを直接呼んだときの永続化の失敗は、常に詳細を隠した 500
+impl From<RepositoryError> for ApiError {
+    fn from(_: RepositoryError) -> Self {
+        ApiError::internal()
+    }
+}
+
+impl From<MembershipError> for ApiError {
+    fn from(error: MembershipError) -> Self {
+        match error {
+            MembershipError::OwnerCannotLeave => unprocessable(
+                "OWNER_CANNOT_LEAVE",
+                "オーナーはコミュニティを脱退できません",
+            ),
+            MembershipError::AlreadyActive => {
+                unprocessable("MEMBER_ALREADY_ACTIVE", "メンバーは既にアクティブです")
+            }
+            MembershipError::CannotRejectOwner => {
+                unprocessable("CANNOT_REJECT_OWNER", "オーナーは拒否できません")
+            }
+            MembershipError::NotPending => {
+                unprocessable("MEMBER_NOT_PENDING", "承認待ちのメンバーのみ拒否できます")
+            }
+        }
+    }
+}
+
+impl From<EventScheduleError> for ApiError {
+    fn from(error: EventScheduleError) -> Self {
+        match error {
+            EventScheduleError::StartsInPast => unprocessable(
+                "EVENT_DATE_IN_PAST",
+                "開始日時は現在時刻より未来でなければなりません",
+            ),
+            EventScheduleError::EndsBeforeStart => unprocessable(
+                "EVENT_END_BEFORE_START",
+                "終了日時は開始日時より後でなければなりません",
+            ),
+        }
+    }
+}
+
+// ------------------------------------------------------------
+// Auth
+// ------------------------------------------------------------
+
+impl From<RegisterAccountError> for ApiError {
+    fn from(error: RegisterAccountError) -> Self {
+        match error {
+            // 応答にメールアドレスを含めない（ログや画面への不要な露出を避ける）
+            RegisterAccountError::DuplicateEmail => ApiError::new(
+                StatusCode::CONFLICT,
+                "DUPLICATE_EMAIL",
+                "このメールアドレスは既に登録されています",
+            ),
+            RegisterAccountError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<LoginError> for ApiError {
+    fn from(error: LoginError) -> Self {
+        match error {
+            LoginError::InvalidCredentials => ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "INVALID_CREDENTIALS",
+                "メールアドレスまたはパスワードが正しくありません",
+            ),
+            LoginError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<GetAccountError> for ApiError {
+    fn from(error: GetAccountError) -> Self {
+        match error {
+            GetAccountError::AccountNotFound => ApiError::new(
+                StatusCode::NOT_FOUND,
+                "ACCOUNT_NOT_FOUND",
+                "Account not found",
+            ),
+            GetAccountError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+// ------------------------------------------------------------
+// Community
+// ------------------------------------------------------------
+
+impl From<CreateCommunityError> for ApiError {
+    fn from(error: CreateCommunityError) -> Self {
+        match error {
+            CreateCommunityError::DuplicateCommunityName => ApiError::new(
+                StatusCode::CONFLICT,
+                "DUPLICATE_COMMUNITY_NAME",
+                "このコミュニティ名は既に使用されています",
+            ),
+            CreateCommunityError::TooManyCommunities => unprocessable(
+                "TOO_MANY_COMMUNITIES",
+                "コミュニティの作成数が上限に達しています",
+            ),
+            CreateCommunityError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<GetCommunityError> for ApiError {
+    fn from(error: GetCommunityError) -> Self {
+        match error {
+            GetCommunityError::CommunityNotFound => community_not_found(),
+            GetCommunityError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<ListCommunitiesError> for ApiError {
+    fn from(error: ListCommunitiesError) -> Self {
+        match error {
+            ListCommunitiesError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<JoinCommunityError> for ApiError {
+    fn from(error: JoinCommunityError) -> Self {
+        match error {
+            JoinCommunityError::CommunityNotFound => community_not_found(),
+            JoinCommunityError::AlreadyMember => ApiError::new(
+                StatusCode::CONFLICT,
+                "ALREADY_MEMBER",
+                "既にこのコミュニティのメンバーです",
+            ),
+            JoinCommunityError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<LeaveCommunityError> for ApiError {
+    fn from(error: LeaveCommunityError) -> Self {
+        match error {
+            LeaveCommunityError::CommunityNotFound => community_not_found(),
+            LeaveCommunityError::MemberNotFound => member_not_found(),
+            LeaveCommunityError::Membership(e) => e.into(),
+            LeaveCommunityError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<ReviewMemberError> for ApiError {
+    fn from(error: ReviewMemberError) -> Self {
+        match error {
+            ReviewMemberError::CommunityNotFound => community_not_found(),
+            ReviewMemberError::MemberNotFound => member_not_found(),
+            ReviewMemberError::Membership(e) => e.into(),
+            ReviewMemberError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+impl From<ListMembersError> for ApiError {
+    fn from(error: ListMembersError) -> Self {
+        match error {
+            ListMembersError::CommunityNotFound => community_not_found(),
+            ListMembersError::Internal => ApiError::internal(),
+        }
+    }
+}
+
+// ------------------------------------------------------------
+// Event
+// ------------------------------------------------------------
+
+impl From<CreateEventError> for ApiError {
+    fn from(error: CreateEventError) -> Self {
+        match error {
+            CreateEventError::CommunityNotFound => community_not_found(),
+            CreateEventError::Schedule(e) => e.into(),
+            CreateEventError::Internal => ApiError::internal(),
+        }
+    }
+}

@@ -1,49 +1,58 @@
+//! サーバの起動（Laravel の `php artisan serve` 相当）
+
 use std::net::SocketAddr;
 
-use meetup_backend::infrastructure::connect;
-use meetup_backend::shared::auth::validate_jwt_secret;
-use meetup_backend::{AppState, create_app_with_frontend};
+use meetup_backend::config::Config;
+use meetup_backend::infrastructure::database;
+use meetup_backend::{AppState, Application};
+
+/// 起動時の失敗は理由だけを表示して終了する（fail-fast）
+fn exit_with(message: impl std::fmt::Display) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1);
+}
 
 #[tokio::main]
 async fn main() {
-    // 必須環境変数は起動時に検証する（fail-fast）。既知の既定値へのフォールバックは認証バイパスになるため置かない。
-    let jwt_secret = validate_jwt_secret(std::env::var("JWT_SECRET").ok().as_deref())
-        .unwrap_or_else(|message| {
-            eprintln!("{message}");
-            std::process::exit(1);
-        });
+    // 必須の設定（JWT_SECRET など）は起動時に検証する。既定値へのフォールバックは認証バイパスになるため置かない
+    let config = Config::from_env().unwrap_or_else(|message| exit_with(message));
 
-    let database_url =
-        std::env::var("DATABASE_URL").unwrap_or_else(|_| "file:./dev.db".to_string());
-    let pool = connect(&database_url).await.unwrap_or_else(|_| {
-        eprintln!("データベースに接続できませんでした");
-        std::process::exit(1);
-    });
+    let pool = database::connect(&config.database.url)
+        .await
+        .unwrap_or_else(|_| exit_with("データベースに接続できませんでした"));
 
-    let rate_limit_enabled = std::env::var("RATE_LIMIT_DISABLED").as_deref() != Ok("true");
-    // FRONTEND_DIST が指定されていれば、ビルド済み SPA を同一オリジンで配信する（本番用）
-    let app = create_app_with_frontend(
-        AppState::new(pool, jwt_secret),
-        rate_limit_enabled,
-        std::env::var("FRONTEND_DIST").ok(),
-    );
+    let kernel = Application::configure(AppState::new(pool, config.auth.jwt_secret))
+        .with_throttle(config.app.throttle)
+        .with_frontend(config.app.frontend_dist)
+        .create();
 
-    let port: u16 = std::env::var("PORT")
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(3000);
+    let port = config.app.port;
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .unwrap_or_else(|_| {
-            eprintln!("ポート {port} をバインドできませんでした");
-            std::process::exit(1);
-        });
+        .unwrap_or_else(|_| exit_with(format!("ポート {port} をバインドできませんでした")));
     println!("Server running on http://localhost:{port}");
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
-    .unwrap_or_else(|_| std::process::exit(1));
+    kernel.serve(listener, shutdown_signal()).await;
+}
+
+/// Ctrl+C / SIGTERM で新しい接続の受け付けをやめる
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
 }

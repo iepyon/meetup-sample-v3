@@ -1,9 +1,21 @@
 # Testing Conventions
 
 ## Backend
-- 単体テスト: 対象モジュールの `#[cfg(test)] mod tests`（`models.rs` の遷移関数、`shared/validation.rs` など純粋ロジック）。テストが 60 行を超えたら `<モジュール>/tests.rs` に出して `#[cfg(test)] mod tests;` で読む（例: `shared/validation/tests.rs`）。短いものはモジュール内に書いてよい
-- HTTP 統合テスト: `backend/tests/api/`。テストのバイナリを 1 つにまとめ（リンクを 1 回で済ませる）、観点ごとにモジュールを分ける: `main.rs`（mod 宣言）/ `auth.rs`（認証）/ `community.rs`（コミュニティ）/ `member.rs`（参加・脱退・ロール）/ `member_review.rs`（参加申請の審査）/ `member_list.rs`（メンバー一覧）/ `event.rs`（イベント）/ `http.rs`（404・405・413・415・セキュリティヘッダ・OpenAPI）/ `rate_limit.rs`（レート制限・Cache-Control）/ `spa.rs`（本番構成の SPA 配信）。共通ヘルパーは `common.rs`。各モジュールは `use crate::common::*;` でヘルパーとよく使う型をまとめて読む。新しい観点は `main.rs` に `mod` を足す。ファイルが 400 行を超えそうならさらに分ける。絞り込みは `cargo test -p meetup-backend --test api member::`。`connect("sqlite::memory:")` でテストごとに分離した SQLite を作り、`create_app(AppState::new(pool, secret), false)` を `tower::ServiceExt::oneshot` で直接呼ぶ
-- エンドポイントごとに正常系・異常系（400/401/403/404/409/422）と可視性（PRIVATE の 404、DRAFT は作成者のみ等）を検証する
+
+Laravel の `tests/Feature` / `tests/Unit` に合わせ、テストのバイナリを 2 つに分ける（リンクはそれぞれ 1 回）。共通の基盤は `backend/tests/support/`（両バイナリが `#[path = "../support/mod.rs"] mod support;` で読む）。
+
+- **Feature テスト**（`backend/tests/feature/`）: HTTP リクエストを送り、応答と副作用を検証する。観点ごとに `<観点>_test.rs`: `auth_test`（認証）/ `community_test`（コミュニティ）/ `member_test`（参加・脱退・ロール）/ `member_review_test`（参加申請の審査）/ `member_list_test`（メンバー一覧）/ `event_test`（イベント）/ `http_test`（404・405（OPTIONS 含む）・HEAD・411・413・415・ヘッダの重複によるすり抜け・セキュリティヘッダ・`/_ferro/*` 非公開・OpenAPI）/ `rate_limit_test`（レート制限・Cache-Control）/ `spa_test`（本番構成の SPA 配信）。新しい観点は `main.rs` に `mod` を足す。絞り込みは `cargo test -p meetup-backend --test feature member_test::`
+  - `let case = TestCase::new().await;` がテストごとにインメモリ SQLite のアプリを作る（Laravel の `RefreshDatabase`。本番と同じ `HttpKernel` を `127.0.0.1:0` で起動し、hyper のクライアントで実際の HTTP を送る。`TestCase` の破棄で停止）。レート制限や SPA 配信を変えるときは `TestCase::build(|app| app.with_frontend(..)).await`
+  - リクエスト: `case.get_json(uri)` / `post_json(uri, body)` / `post` / `patch` / `delete`、認証付きは `case.acting_as(&user).post_json(..)`、任意のトークン・ヘッダは `case.request().with_token(..)` / `.with_header(..)`
+  - アサーションは `TestResponse` を連ねる: `assert_ok()` / `assert_created()` / `assert_error(StatusCode::CONFLICT, "ALREADY_MEMBER")` / `assert_validation_error()` / `assert_json_path("members.0.status", "PENDING")` / `assert_json_missing("account.passwordHash")` / `assert_json_count(..)` / `assert_header(..)`
+  - データはファクトリで作る: `case.create_user("name")`・`case.community("name").private().create(&owner)`・`case.join(&user, &id)`・`event_payload(開始, 終了)`。API で作れない状態だけ `case.promote_to_admin(&member_id)` / `case.update_member(..)` で DB を直接変える
+- **Unit テスト**（`backend/tests/unit/`）: 公開 API を HTTP なしで検証する
+  - `domain/` — 集約のファクトリ・遷移・値オブジェクト
+  - `application/` — Action を `fakes.rs` のインメモリ実装（`InMemoryDatabase` が全リポジトリ trait を実装し、一意制約も再現する。`FakeHasher`）で検証する
+  - `http/` — 検証ルール（`rules`）と FormRequest（`RequestInput::new(params, query, body)` で入力を組み立てる）
+  - `config_test` — `Config::from_lookup` に表を渡して環境変数の読み取りを検証する
+- **モジュール内テスト**（`#[cfg(test)] mod tests`）: 非公開の関数だけ（ミドルウェアの IP 判定、JWT の内部、URL 正規化など）。60 行を超えたら `<モジュール>/tests.rs` に出す（例: `app/http/middleware/throttle_requests/tests.rs`）
+- エンドポイントごとに正常系・異常系（400/401/403/404/409/422）と可視性（PRIVATE の 404、DRAFT は作成者のみ等）を Feature テストで検証する。ドメインの分岐は Unit テストで網羅する
 - カバレッジ目標: 80% 以上（`cargo llvm-cov` を導入している場合）
 
 ## Frontend

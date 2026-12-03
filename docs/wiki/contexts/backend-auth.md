@@ -1,45 +1,58 @@
 ---
 type: context
 title: auth (backend)
-description: アカウント登録・ログイン・JWT 発行と現在アカウント取得
+description: アカウント登録・ログイン・JWT 発行と現在アカウント取得（Action は RegisterAccount / AttemptLogin / GetAccount）
 tags: [backend, auth, jwt]
 sources:
-  - backend/src/auth
-  - backend/src/shared/auth.rs
+  - backend/src/app/http/controllers/auth_controller.rs
+  - backend/src/app/http/requests/auth.rs
+  - backend/src/app/http/resources/account_resource.rs
+  - backend/src/app/http/middleware/authenticate.rs
+  - backend/src/application/auth
+  - backend/src/domain/account
+  - backend/src/infrastructure/security
+  - backend/src/config/auth.rs
   - docs/decision-logs/arch-20261127-rewrite-in-rust.md
-verified: 5891e84
+  - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
+  - docs/decision-logs/arch-20261203-adopt-ferro-rs.md
+verified: ecbfc0a
 ---
 
 # auth (backend)
 
-アカウント登録・ログイン・JWT 発行・現在アカウント取得を担う bounded context。分割の経緯は [bounded-context-split](../../decision-logs/arch-20260406-bounded-context-split.md)、Rust 移行の経緯は [rewrite-in-rust](../../decision-logs/arch-20261127-rewrite-in-rust.md)。
+アカウント登録・ログイン・JWT 発行・現在アカウント取得を担う bounded context。ドメイン側のモジュール名は `account`（`domain/account/`）、ユースケース側は `auth`（`application/auth/`）。分割の経緯は [bounded-context-split](../../decision-logs/arch-20260406-bounded-context-split.md)、層の構成は [Laravel 風構成](../patterns/laravel-style-layout.md)。
 
-## エンドポイント（auth/controller.rs、ルート登録は backend/src/app.rs の `create_app`）
+## エンドポイント（`app/http/controllers/auth_controller.rs`、ルートは `routes/api.rs`）
 
-| メソッド | パス | 認証 | 内容 |
-|---|---|---|---|
-| POST | /auth/register | 不要 | 登録。201 で `{token, account}` |
-| POST | /auth/login | 不要 | ログイン。200 で `{token, account}` |
-| GET | /auth/me | `require_account` | 現在アカウント取得（`{account}`）。アカウントが無ければ 404 `ACCOUNT_NOT_FOUND` |
+| メソッド | パス | FormRequest | 認証 | 内容 |
+|---|---|---|---|---|
+| POST | /auth/register | `RegisterRequest` | 不要 | 登録。201 で `{token, account}` |
+| POST | /auth/login | `LoginRequest` | 不要 | ログイン。200 で `{token, account}` |
+| GET | /auth/me | — | `auth.authenticated()?` | 現在アカウント（`{account}`）。トークン発行後に削除されていれば 404 `ACCOUNT_NOT_FOUND` |
 
-## 構成（backend/src/auth/）
+`account` は `AccountResource`（`id` / `name` / `email` / `createdAt`。`passwordHash` はフィールドを持たない）。`{token, account}` の包みは controller の `token_response` が組み立てる。
 
-層は `controller.rs` → `usecases.rs` → `models.rs` / `repository.rs`、エラーは `errors.rs`（いずれも 1 ファイル 1 層）。
+## 構成
 
-- **controller**: 入力検証（`shared/validation.rs` の `required_string` / `required_email`）→ `RegisterCommand` / `LoginCommand` を組み立て → usecase 呼び出し → `generate_token`。ID（`uuid::Uuid::new_v4()`）と時刻（`chrono::Utc::now()`）は controller で生成して command に渡す
-- **usecases**: `register`（重複メール確認 → bcrypt ハッシュ化（`spawn_blocking`, cost 10）→ `create_account()` → 永続化）、`login`（メール検索 → bcrypt 検証 → JWT 発行、`LoginResult { token, account }`）
-- **models**: `Account`、`create_account()`（失敗しない factory）、`Account::to_response()`（`passwordHash` を含めない）
-- **repository**: `AccountRepository`（sqlx。`find_by_id` / `find_by_email` / `save`）
-- **errors**: `RegisterError`（`DuplicateEmail { email }` / `Internal`）、`LoginError`（`InvalidCredentials` / `Internal`）。`From<…> for ApiError` で HTTP に変換（409 `DUPLICATE_EMAIL` / 401 `INVALID_CREDENTIALS` / 500）
+- **FormRequest**（`app/http/requests/auth.rs`）: `RegisterRequest` は name 1〜100・`required_email`（`Email` 値オブジェクトに変換）・`required_new_password`（8 文字以上・72 バイト以下）。`LoginRequest` は `required_password`（1 文字以上・72 バイト以下。既存アカウントを締め出さないよう最小長を課さない）
+- **Action**（`application/auth/`）
+  - `RegisterAccount { accounts, hasher }.execute(RegisterAccountCommand)` — `find_by_email` で重複確認 → `hasher.hash` → `Account::register` → `save`（`UniqueViolation` も `DuplicateEmail`）
+  - `AttemptLogin { accounts, hasher }.execute(&email, password)` — 未登録でも `hasher.verify(password, None)` で同じ計算量の検証を行い、応答時間で登録有無を推測させない。トークン発行は controller
+  - `GetAccount { accounts }.execute(&account_id)`
+- **ドメイン**（`domain/account/`）: `Account` / `AccountId` / `NewAccount`（`model.rs`）、値オブジェクト `Email`（`email.rs`）、ポート `AccountRepository` / `PasswordHasher`
+- **エラー**: `RegisterAccountError { DuplicateEmail, Internal }`（409 `DUPLICATE_EMAIL`。応答にメールアドレスを含めない）、`LoginError { InvalidCredentials, Internal }`（401 `INVALID_CREDENTIALS`）、`GetAccountError { AccountNotFound, Internal }`。変換は `app/exceptions/handler.rs`
 
-## JWT（backend/src/shared/auth.rs）
+## JWT とパスワード（`infrastructure/security/`）
 
-`generate_token(account_id, secret)` — HS256、有効期限 24 時間、claims は `accountId` / `iat` / `exp`（旧実装と互換）。署名鍵は `main.rs` が起動時に環境変数 `JWT_SECRET` を `validate_jwt_secret` で検証して読み、未設定・空・32 バイト未満なら終了する（既定値へのフォールバックなし）。`AppState.jwt_secret` 経由で controller に渡る。
+- `JwtGuard`（`jwt.rs`）— `issue(&AccountId)` / `verify(token) -> Option<AccountId>`。HS256、有効期限 24 時間、claims は `accountId` / `iat` / `exp`（旧実装と互換）。`AppState::new(pool, jwt_secret)` が生成し、`state.guard()` で取り出す
+- 署名鍵は `config/auth.rs` の `AuthConfig::from_lookup` → `validate_jwt_secret` が起動時に検証する（未設定・空白のみ・32 バイト未満は `Config::from_env` がエラーを返し、`main.rs` が終了する。既定値へのフォールバックなし）
+- `BcryptHasher`（`bcrypt_hasher.rs`）— cost 10、`spawn_blocking` で実行。該当アカウントがない検証にはダミーハッシュを使う
+- `Auth`（`app/http/middleware/authenticate.rs`）— controller が FormRequest の検証後に `Auth::from_request(&state, &req)` で作り、`Authorization: Bearer <JWT>` を `JwtGuard::verify` にかける（作成時には拒否しない）。他コンテキストの認証もすべてこれを使う。ferro 組み込みの `Auth` はセッション前提のため使わない（[adopt-ferro-rs](../../decision-logs/arch-20261203-adopt-ferro-rs.md)）
 
 ## 連携・特記
 
-- Event Bus の発行・購読ともに**なし**（[Event Bus](../patterns/event-bus.md) は community / event のみ発行）
-- `require_account`（必須。無効なら 401）/ `optional_account`（任意。無効なら `None`）は [shared](backend-shared.md) の `shared/auth.rs` が提供し、`Authorization: Bearer` から accountId を取り出す
+- ドメインイベントの発行・購読ともに**なし**（[Event Bus](../patterns/event-bus.md) は community / event のみ発行）
+- ログイン・登録は `ThrottleRequests` の `auth` バケット（IP あたり 20 回/分）でも制限される（[shared（横断基盤）](backend-shared.md)）
 
 ## 関連
 

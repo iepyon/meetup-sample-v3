@@ -47,7 +47,7 @@ verified: 1929475
 
 ## 現状の実装
 
-- **未実装（設計のみ）**: 集約・6 通知の UseCase・POLICY いずれもコードに存在しない。[Event Bus](../../patterns/event-bus.md) は publish のみで購読者ゼロのため、ここに至る連鎖も未配線
+- **未実装（設計のみ）**: 集約・6 通知の UseCase・POLICY いずれもコードに存在しない。[Event Bus（EventDispatcher）](../../patterns/event-bus.md) は dispatch のみでリスナーゼロのため、ここに至る連鎖も未配線
 
 ## 関連
 

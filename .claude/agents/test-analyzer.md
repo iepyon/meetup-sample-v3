@@ -17,7 +17,7 @@ tools: Read, Grep, Glob, Bash
 ## チェック項目
 
 ### カバレッジ
-- backend: カバレッジ 80% 以上を満たすか（`cargo llvm-cov` が導入されていれば `d bash -c "cargo llvm-cov -p meetup-backend"` で確認可）。HTTP 統合テスト（`backend/tests/api/` の観点別モジュール）がエンドポイントごとの正常系・異常系（400/401/403/404/409/422）と可視性を網羅しているか
+- backend: カバレッジ 80% 以上を満たすか（`cargo llvm-cov` が導入されていれば `d bash -c "cargo llvm-cov -p meetup-backend"` で確認可）。Feature テスト（`backend/tests/feature/` の観点別 `*_test.rs`）がエンドポイントごとの正常系・異常系（400/401/403/404/409/422）と可視性を網羅しているか
 - frontend: 純粋関数（`utils.rs`）は単体テストで、UI は Rust の E2E（`e2e/`）でカバーする前提（ページ/コンポーネントの単体テストは書かない）
 - カバレッジ閾値を満たすためだけの「意味のないテスト」になっていないか
 
@@ -28,10 +28,10 @@ tools: Read, Grep, Glob, Bash
 ### テスト分離
 - backend 統合テスト: テストごとに `connect("sqlite::memory:")` で分離された SQLite を作っているか。テスト間で状態が漏れていないか
 - E2E: 各テストが `E2e::start()` から始まり（テストごとにサーバ・DB・ブラウザが別）、他テストの状態に依存していないか。最後に `page.close().await` を呼んでいるか
-- テストの配置が規約通りか（backend の単体は `#[cfg(test)] mod tests`、60 行を超えたら `<モジュール>/tests.rs`。HTTP 統合は `backend/tests/api/` の観点別モジュール。frontend の純粋関数と DTO は `frontend/src/utils/tests.rs` / `types/tests.rs`。E2E は `e2e/tests/*.rs` で `#[ignore]` 付き）
+- テストの配置が規約通りか（backend の単体は `#[cfg(test)] mod tests`、60 行を超えたら `<モジュール>/tests.rs`。Feature テストは `backend/tests/feature/`、公開 API の Unit テスト（ドメイン・Action・FormRequest）は `backend/tests/unit/`、共通基盤は `backend/tests/support/`（`TestCase` / `TestResponse` / ファクトリ）。frontend の純粋関数と DTO は `frontend/src/utils/tests.rs` / `types/tests.rs`。E2E は `e2e/tests/*.rs` で `#[ignore]` 付き）
 
 ### テストダブルの適切性
-- このリポジトリはモックを使わず実物で検証する（backend はインメモリ SQLite + `create_app` を `oneshot` で直接呼ぶ、E2E は同一プロセスのサーバ + 実ブラウザ）。新たにモック / スタブを持ち込む場合は、実物で検証できない理由があるか
+- このリポジトリはモックを使わず実物で検証する（backend の Feature テストはインメモリ SQLite のアプリを `TestCase` が `127.0.0.1:0` で起動して実 HTTP で呼ぶ。Action の Unit テストだけはリポジトリ trait のインメモリ実装 `tests/unit/application/fakes.rs` を使う、E2E は同一プロセスのサーバ + 実ブラウザ）。新たにモック / スタブを持ち込む場合は、実物で検証できない理由があるか
 - 時刻と ID は UseCase が controller から受け取る設計なので、ドメイン / UseCase のテストは固定値を渡して決定的になっているか（`Utc::now()` や乱数に結果が依存していないか）
 - E2E で UI から辿れない前提（非公開コミュニティへの参加申請など）だけを `fetch_json` で API 直叩きにし、検証対象の操作そのものは UI で行っているか
 

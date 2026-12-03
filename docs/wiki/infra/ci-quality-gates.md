@@ -9,6 +9,7 @@ sources:
   - scripts/run-quality.sh
   - scripts/docker-dev.sh
   - docs/decision-logs/arch-20261127-rewrite-in-rust.md
+  - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
 verified: 5891e84
 ---
 
@@ -35,7 +36,7 @@ verified: 5891e84
 
 Rust 移行（[rewrite-in-rust](../../decision-logs/arch-20261127-rewrite-in-rust.md)）で次は**未移植**:
 
-- 層依存・BC 間依存・循環依存の自動検査（旧 dependency-cruiser / madge）。現在はコードレビューと規約（controller → usecases → models / repository、event → community の一方向）で守る
+- 層依存・BC 間依存・循環依存の自動検査（旧 dependency-cruiser / madge）。現在はコードレビューと規約（`app` → `application` → `domain` ← `infrastructure`、event → community の一方向。[Laravel 風構成](../patterns/laravel-style-layout.md)）で守る
 - 複雑度・行数の自動検査（旧 ESLint ルール）。clippy の既定 lint のみ
 - カバレッジ 80% ゲート（旧 vitest coverage）。`cargo llvm-cov` 等は未導入
 - Leptos コンポーネントの単体テストは無い（UI は E2E 依存）
