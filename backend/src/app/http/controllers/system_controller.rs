@@ -1,26 +1,24 @@
-use axum::Json;
-use axum::response::{Html, IntoResponse, Response};
-use serde_json::{Value, json};
+use ferro::{HttpResponse, Request};
+use http::StatusCode;
+use serde_json::json;
 
-use crate::app::exceptions::ApiError;
+use super::respond;
+use crate::app::exceptions::ApiResult;
 use crate::app::http::openapi;
+use crate::app::providers::AppState;
 
 /// GET /health - 死活監視
-pub async fn health() -> Json<Value> {
-    Json(json!({ "status": "ok" }))
+pub async fn health(_state: AppState, _req: Request) -> ApiResult<HttpResponse> {
+    respond(StatusCode::OK, json!({ "status": "ok" }))
 }
 
 /// GET /openapi.json - OpenAPI ドキュメント
-pub async fn openapi_json() -> Json<Value> {
-    Json(openapi::document())
+pub async fn openapi_json(_state: AppState, _req: Request) -> ApiResult<HttpResponse> {
+    respond(StatusCode::OK, openapi::document())
 }
 
 /// GET /docs - Swagger UI
-pub async fn docs() -> Html<&'static str> {
-    Html(openapi::SWAGGER_UI_HTML)
-}
-
-/// どのルートにも一致しない（API のみの構成）
-pub async fn not_found() -> Response {
-    ApiError::not_found().into_response()
+pub async fn docs(_state: AppState, _req: Request) -> ApiResult<HttpResponse> {
+    Ok(HttpResponse::text(openapi::SWAGGER_UI_HTML)
+        .header("Content-Type", "text/html; charset=utf-8"))
 }

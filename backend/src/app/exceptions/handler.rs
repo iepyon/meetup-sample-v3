@@ -1,7 +1,7 @@
 //! ドメイン / ユースケースのエラーを HTTP の `ApiError` に変換する（Laravel の例外ハンドラ相当）。
 //! 内部エラーは詳細を返さず 500 にする（ログはリポジトリのアダプタが種別だけを出している）。
 
-use axum::http::StatusCode;
+use http::StatusCode;
 
 use super::ApiError;
 use crate::application::auth::{GetAccountError, LoginError, RegisterAccountError};

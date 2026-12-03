@@ -14,7 +14,7 @@ use crate::infrastructure::security::{BcryptHasher, JwtGuard};
 /// サービスコンテナ（Laravel の `AppServiceProvider` のバインディング相当）。
 ///
 /// ドメインのポート（リポジトリ・ハッシャー）に具体的なアダプタを結び付ける唯一の場所。
-/// axum の `State` としてハンドラに渡り、controller はここから依存を取り出して Action に渡す。
+/// `routes::action` がハンドラごとに閉じ込めて controller に渡し、controller はここから依存を取り出して Action に渡す。
 #[derive(Clone)]
 pub struct AppState {
     pool: SqlitePool,

@@ -36,7 +36,7 @@ alias d="./scripts/docker-dev.sh"
 │  ┌──────────────────── dev コンテナ (node:26-bookworm) ───────────┐   │
 │  │  ユーザー: devuser (UID 501 / GID 20 = macOS に合わせる)         │   │
 │  │                                                                 │   │
-│  │   backend (axum)     :3000  ──┐                                 │   │
+│  │   backend (ferro)    :3000  ──┐                                 │   │
 │  │   frontend (trunk)   :5173  ──┼── ports で publish → localhost  │   │
 │  │                               │                                 │   │
 │  │   Linux バイナリ / ビルド成果物は named volume で分離:           │   │
@@ -52,7 +52,7 @@ alias d="./scripts/docker-dev.sh"
 - Rust のビルド成果物（`target/`）と cargo registry は **named volume**（ホストの macOS の成果物とコンテナの Linux のものを混在させず、bind mount より速い）
 - backend `:3000` / frontend `:5173` を `localhost` に publish
 
-アプリ本体は Rust（backend = axum + sqlx(SQLite)、frontend = Leptos CSR + trunk）です。E2E も Rust（`e2e/` クレート。chromiumoxide でヘッドレス Chromium を操作）で、npm は使いません。Node は Claude Code CLI のためだけにコンテナへ入っています。
+アプリ本体は Rust（backend = ferro-rs + sqlx(SQLite)、frontend = Leptos CSR + trunk）です。E2E も Rust（`e2e/` クレート。chromiumoxide でヘッドレス Chromium を操作）で、npm は使いません。Node は Claude Code CLI のためだけにコンテナへ入っています。
 
 ## 3. 基本フロー
 

@@ -2,6 +2,14 @@
 
 追記専用。形式は [SCHEMA.md](SCHEMA.md) 参照。最新エントリの HEAD SHA が次回 `/wiki sync` の差分起点。
 
+## [2026-12-03] ingest | backend の HTTP フレームワークを axum 0.8 から ferro-rs 0.3.10 へ移行（自前の HttpKernel） (HEAD: ecbfc0a)
+
+- 出典: `docs/decision-logs/arch-20261203-adopt-ferro-rs.md`、作業ツリー上の `backend/src/app/http/kernel.rs`（新規）・`bootstrap/app.rs`・`main.rs`・`routes/{mod,api,web}.rs`・`app/http/{controllers,requests,middleware}/`・`app/exceptions/api_error.rs`・`support/url.rs`（新規）・`tests/support/test_case.rs`・`tests/feature/http_test.rs`・`e2e/src/server.rs`。HEAD の ecbfc0a には未コミットのため、`verified` は ecbfc0a にしているが突合対象は作業ツリー（コミット後に `/wiki sync` で再確認すること）
+- 更新: patterns/laravel-style-layout.md（「HTTP カーネル」節を新設、1 リクエストの流れを `routes::action` + `validated` → `Auth::from_request` に、追加手順・アンチパターン）, patterns/openapi-driven-validation.md（`form_request!` → `validated<T: FormRequest>`、`RequestInput::extract` とパスのパーセントデコード）, contexts/backend-shared.md（ミドルウェアを ferro の `Middleware` 実装に、`HttpKernel` の 405 / HEAD / fallback、`EnsureJsonBody` の 413 / 411、`support/url.rs`、`main.rs` の `kernel.serve`）, contexts/backend-infrastructure.md（`TestCase` が空きポートで kernel を起動し hyper-util クライアントで呼ぶ、`http_test` の観点）, contexts/backend-auth.md（`Auth` は extractor でなく `Auth::from_request`）, patterns/discriminated-union-errors.md（`IntoResponse` → `From<ApiError> for HttpResponse`）, patterns/event-bus.md・domain/community/membership-rules.md（1 行）, infra/docker-dev.md（E2E の `kernel.serve`）, index.md（説明文・日付）
+- `verified` を ecbfc0a に更新: 上記のうち infra/docker-dev.md 以外と、ルート表を `routes/api.rs` と突合した contexts/backend-community.md・contexts/backend-event.md。infra/docker-dev.md は変更箇所だけを突合したため据え置き
+- 名前の対応（旧 → 新）: `axum::Router<AppState>` → `HttpKernel`（`ferro::Router` を内包）、`axum::serve(..into_make_service_with_connect_info)` → `kernel.serve(listener, shutdown)`、`form_request!` / `FromRequest` → `requests::validated`、`Auth` extractor → `Auth::from_request(&state, &req)`、`IntoResponse for ApiError` → `From<ApiError> for ferro::HttpResponse`、`normalize_error_responses`・`DefaultBodyLimit` → 削除（エラーは全て `ApiError`、上限は `EnsureJsonBody` の `Content-Length` 検査）、`serve_spa_for_html_navigation` / `fallback` → `ServeSpa` + kernel の `Fallback::Spa`（`serve_static`）、`system_controller::not_found` → kernel の `Fallback::NotFound`、`tower::ServiceExt::oneshot` → 実ポート + hyper-util クライアント
+- 矛盾検出: なし（`docs/decision-logs/arch-20261203-adopt-ferro-rs.md` は ingest 時点で執筆中。リンクは先に張った）
+
 ## [2026-12-03] ingest | backend を Laravel 風構成 + DDD の層（bootstrap / config / routes / app / application / domain / infrastructure）に組み替え (HEAD: 275bb32)
 
 - 出典: `docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md`、更新済みの `AGENTS.md`（Architecture > Backend・Core Patterns）・`docs/conventions/{coding,testing}.md`、作業ツリー上の `backend/src/`・`backend/database/migrations/`・`backend/tests/{feature,unit,support}`・`e2e/src/server.rs`。HEAD の 275bb32 には未コミットのため、`verified` は 275bb32 にしているが突合対象は作業ツリー（コミット後に `/wiki sync` で再確認すること）

@@ -1,7 +1,7 @@
 ---
 type: context
 title: infrastructure (backend)
-description: ポートのアダプタ（database = 接続と sqlx::migrate! / persistence = Sqlite*Repository / security = JwtGuard・BcryptHasher）とテストの構成（feature / unit / support）
+description: ポートのアダプタ（database = 接続と sqlx::migrate! / persistence = Sqlite*Repository / security = JwtGuard・BcryptHasher）とテストの構成（feature / unit / support。TestCase は空きポートで HttpKernel を起動）
 tags: [backend, sqlx, sqlite, migration, testing]
 sources:
   - backend/src/infrastructure
@@ -16,7 +16,8 @@ sources:
   - backend/tests/unit/application/fakes.rs
   - docs/decision-logs/arch-20261127-rewrite-in-rust.md
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+  - docs/decision-logs/arch-20261203-adopt-ferro-rs.md
+verified: ecbfc0a
 ---
 
 # infrastructure (backend)
@@ -46,10 +47,10 @@ verified: 275bb32
 
 Laravel の `tests/Feature` / `tests/Unit` / `Tests\TestCase` に合わせた 3 ディレクトリ。テスト名の付け方は `docs/conventions/testing.md`。
 
-- **`feature/`**（1 バイナリ `--test feature`）— HTTP テスト。観点ごとに `auth_test.rs` / `community_test.rs` / `member_test.rs` / `member_review_test.rs` / `member_list_test.rs` / `event_test.rs` / `http_test.rs` / `rate_limit_test.rs` / `spa_test.rs`。旧 `tests/api` の 65 件を 1 対 1 で書き換えたもの
+- **`feature/`**（1 バイナリ `--test feature`）— HTTP テスト。観点ごとに `auth_test.rs` / `community_test.rs` / `member_test.rs` / `member_review_test.rs` / `member_list_test.rs` / `event_test.rs` / `http_test.rs`（404・405 + `Allow`・OPTIONS の 405・HEAD・413・411・415・`/_ferro/*` 非公開・セキュリティヘッダ・OpenAPI）/ `rate_limit_test.rs` / `spa_test.rs`。旧 `tests/api` の 65 件を 1 対 1 で書き換えたもの
 - **`unit/`**（1 バイナリ `--test unit`）— HTTP を通さない公開 API のテスト: `domain/`（集約・値オブジェクト）、`application/`（Action を `fakes.rs` の `InMemoryDatabase` で）、`http/`（`rules_test.rs` / `form_request_test.rs`）、`config_test.rs`
 - **`support/`**（両バイナリが `#[path = "../support/mod.rs"]` で読む）
-  - `TestCase` — `database::connect("sqlite::memory:")` と `Application::configure(..)` でテストごとに独立したアプリを作り、`tower::ServiceExt::oneshot` で直接呼ぶ（ポートは開かない）。`new()` はレート制限なし、`build(|app| ..)` で組み立てを差し替える。`get_json` / `post_json` / `post` / `patch` / `delete`、`acting_as(&user)` / `request().with_header(..)` の `PendingRequest`
+  - `TestCase` — `database::connect("sqlite::memory:")` と `Application::configure(..).create()` でテストごとに独立した `HttpKernel` を作り、`127.0.0.1:0`（空きポート）で `kernel.serve(listener, oneshot 受信)` を起動して hyper-util のクライアントで実際の HTTP を送る（ferro にはルーターを直接呼ぶ axum の `oneshot` 相当が無いため。`TestCase` の drop で停止）。ボディ型は `Body = http_body_util::Full<Bytes>`。`new()` はレート制限なし、`build(|app| ..)` で組み立てを差し替える。`get_json` / `post_json` / `post` / `patch` / `delete`、`acting_as(&user)` / `request().with_header(..)` / `request().call(method, uri, body)`（HEAD・OPTIONS など任意メソッド）の `PendingRequest`、生のリクエストは `send(req)`
   - `TestResponse` — `assert_status` / `assert_created` / `assert_error(status, code)` / `assert_validation_error` / `assert_json_path` / `assert_json_missing` / `assert_json_count` / `assert_header` など
   - ファクトリ（`factories.rs`）— `TestCase::create_user` / `community(name).private().create(&owner)` / `join` / `promote_to_admin`、`event_payload`
 - 非公開関数のテストは各モジュールの `#[cfg(test)]` に置く: `infrastructure/database/mod.rs`、`infrastructure/security/jwt.rs`（`jwt/tests.rs`）、`config/auth.rs`、`app/http/middleware/` の `throttle_requests.rs`（`throttle_requests/tests.rs`）/ `set_cache_headers.rs` / `serve_spa.rs` / `authenticate.rs`

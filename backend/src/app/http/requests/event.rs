@@ -4,7 +4,7 @@ use super::rules::{
     CAPACITY_MAX, DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, optional_nullable_string,
     required_datetime, required_enum, required_int, required_string,
 };
-use super::{FormRequest, RequestInput, form_request};
+use super::{FormRequest, RequestInput};
 use crate::app::exceptions::ApiResult;
 use crate::domain::community::CommunityId;
 use crate::domain::event::EventFormat;
@@ -59,5 +59,3 @@ impl FormRequest for IndexEventRequest {
         })
     }
 }
-
-form_request!(StoreEventRequest, IndexEventRequest);

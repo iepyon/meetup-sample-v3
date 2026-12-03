@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use axum::body::Bytes;
+use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 

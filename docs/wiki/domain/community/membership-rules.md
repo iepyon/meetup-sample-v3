@@ -12,12 +12,12 @@ sources:
   - backend/src/application/community/list_members.rs
   - backend/src/app/http/resources/member_resource.rs
   - docs/decision-logs/arch-20260419-validation-in-controllers.md
-verified: 275bb32
+verified: ecbfc0a
 ---
 
 # メンバーシップのロールと権限
 
-「誰が何をできるか」の一覧。**認可は Action ではなく HTTP 層の Policy で行う**（[validation-in-controllers](../../../decision-logs/arch-20260419-validation-in-controllers.md)）。認証は `Auth` extractor（必須なら `auth.authenticated()?` で 401、任意なら `auth.id()`）、ロール確認は `app/policies/community_policy.rs` の `CommunityPolicy::authorize_manage`（`CommunityMember::can_manage` = ACTIVE かつ OWNER / ADMIN。承認・拒否とイベント作成が使う）。ロール不足・PENDING・非メンバー・コミュニティ不在はいずれも 403 `FORBIDDEN`。
+「誰が何をできるか」の一覧。**認可は Action ではなく HTTP 層の Policy で行う**（[validation-in-controllers](../../../decision-logs/arch-20260419-validation-in-controllers.md)）。認証は `Auth::from_request`（必須なら `auth.authenticated()?` で 401、任意なら `auth.id()`）、ロール確認は `app/policies/community_policy.rs` の `CommunityPolicy::authorize_manage`（`CommunityMember::can_manage` = ACTIVE かつ OWNER / ADMIN。承認・拒否とイベント作成が使う）。ロール不足・PENDING・非メンバー・コミュニティ不在はいずれも 403 `FORBIDDEN`。
 
 ## 権限マトリクス
 

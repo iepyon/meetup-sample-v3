@@ -3,15 +3,17 @@
 use super::*;
 use meetup_test_macros::describe;
 
-fn request_from_lines(lines: &[&str]) -> Request {
-    let mut builder = Request::builder();
+/// 接続元 10.0.0.1 から、X-Forwarded-For を指定した行数だけ付けたリクエスト
+fn client_ip_from_lines(lines: &[&str], trust_proxy: bool) -> String {
+    let mut headers = HeaderMap::new();
     for v in lines {
-        builder = builder.header("x-forwarded-for", *v);
+        headers.append("x-forwarded-for", v.parse().unwrap());
     }
-    let mut req = builder.body(axum::body::Body::empty()).unwrap();
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(([10, 0, 0, 1], 1234))));
-    req
+    client_ip(
+        &headers,
+        Some(SocketAddr::from(([10, 0, 0, 1], 1234))),
+        trust_proxy,
+    )
 }
 
 describe!("レート制限ミドルウェア", {
@@ -52,29 +54,29 @@ describe!("レート制限ミドルウェア", {
         test!(
             "信頼するプロキシの末尾の IP を使い、不正な値は接続元 IP にする",
             {
-                let req = request_from_lines(&["198.51.100.1, 203.0.113.7"]);
-                assert_eq!(client_ip(&req, true), "203.0.113.7");
-                assert_eq!(client_ip(&req, false), "10.0.0.1");
-                let forged = request_from_lines(&["198.51.100.1, not-an-ip"]);
-                assert_eq!(client_ip(&forged, true), "10.0.0.1");
+                let lines = ["198.51.100.1, 203.0.113.7"];
+                assert_eq!(client_ip_from_lines(&lines, true), "203.0.113.7");
+                assert_eq!(client_ip_from_lines(&lines, false), "10.0.0.1");
+                let forged = ["198.51.100.1, not-an-ip"];
+                assert_eq!(client_ip_from_lines(&forged, true), "10.0.0.1");
             }
         );
 
         test!("複数行の X-Forwarded-For は最後の行を使う", {
             // クライアントが偽装した行の後に、信頼するプロキシが行を追加する構成
-            let req = request_from_lines(&["198.51.100.99", "203.0.113.7"]);
-            assert_eq!(client_ip(&req, true), "203.0.113.7");
+            let lines = ["198.51.100.99", "203.0.113.7"];
+            assert_eq!(client_ip_from_lines(&lines, true), "203.0.113.7");
         });
 
         test!(
             "ポート付きの X-Forwarded-For も IP として扱う",
             {
                 assert_eq!(
-                    client_ip(&request_from_lines(&["203.0.113.7:51234"]), true),
+                    client_ip_from_lines(&["203.0.113.7:51234"], true),
                     "203.0.113.7"
                 );
                 assert_eq!(
-                    client_ip(&request_from_lines(&["[2001:db8:1:2::5]:443"]), true),
+                    client_ip_from_lines(&["[2001:db8:1:2::5]:443"], true),
                     "2001:db8:1:2::/64"
                 );
             }

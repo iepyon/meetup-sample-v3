@@ -1,6 +1,6 @@
 FROM node:26-bookworm
 
-# Node は Claude Code CLI 用のみ。アプリ本体・E2E は Rust (axum + Leptos / chromiumoxide)。
+# Node は Claude Code CLI 用のみ。アプリ本体・E2E は Rust (ferro-rs + Leptos / chromiumoxide)。
 # System dependencies: git, SQLite tools, jq, build tools, E2E 用の Chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \

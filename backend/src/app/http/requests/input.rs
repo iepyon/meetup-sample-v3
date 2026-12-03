@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 
-use axum::body::Bytes;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{FromRequest, FromRequestParts, Path, Request};
-use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
+use ferro::Request;
 
 use super::rules::{self, JsonObject};
 use crate::app::exceptions::{ApiError, ApiResult};
 use crate::domain::shared::Page;
+use crate::support::url::percent_decode;
 
 /// 検証前のリクエスト入力（ルートパラメータ・クエリ文字列・ボディ）
 pub struct RequestInput {
@@ -17,27 +16,25 @@ pub struct RequestInput {
 }
 
 impl RequestInput {
-    /// リクエストから入力を取り出す。ボディの読み取りに失敗した場合（上限超過など）は axum の応答をそのまま返す。
-    pub async fn extract<S: Send + Sync>(
-        req: Request,
-        state: &S,
-        has_body: bool,
-    ) -> Result<Self, Response> {
-        let (mut parts, body) = req.into_parts();
-        // ルートパラメータのないルートは空として扱う。それ以外の失敗（不正な UTF-8 など）は
-        // axum の 400 をそのまま返す（normalize_error_responses が `BAD_REQUEST` の JSON にする）
-        let params =
-            match Path::<HashMap<String, String>>::from_request_parts(&mut parts, state).await {
-                Ok(Path(p)) => p,
-                Err(PathRejection::MissingPathParams(_)) => HashMap::new(),
-                Err(rejection) => return Err(rejection.into_response()),
-            };
-        let query = parts.uri.query().map(str::to_string);
+    /// ferro のリクエストから入力を取り出す。`Request` は消費しない（後で `Auth` がヘッダを読むため）。
+    ///
+    /// ferro はルートパラメータをパーセントデコードしないので、ここでデコードする。
+    /// 不正な UTF-8 になるパス（`%FF` など）は 400 `BAD_REQUEST`。
+    pub async fn extract(req: &mut Request, has_body: bool) -> ApiResult<Self> {
+        let params = req
+            .params()
+            .iter()
+            .map(|(name, raw)| {
+                percent_decode(raw)
+                    .map(|value| (name.clone(), value))
+                    .ok_or_else(ApiError::bad_request)
+            })
+            .collect::<ApiResult<HashMap<_, _>>>()?;
+        let query = req.uri().query().map(str::to_string);
         let body = if has_body {
-            let req = Request::from_parts(parts, body);
-            Bytes::from_request(req, state)
+            req.body_bytes_mut()
                 .await
-                .map_err(IntoResponse::into_response)?
+                .map_err(|_| ApiError::bad_request())?
         } else {
             Bytes::new()
         };

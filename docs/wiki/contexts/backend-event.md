@@ -12,7 +12,7 @@ sources:
   - backend/src/domain/event
   - backend/src/infrastructure/persistence/event_repository.rs
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+verified: ecbfc0a
 ---
 
 # event (backend)

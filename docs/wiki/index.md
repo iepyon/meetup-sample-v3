@@ -1,6 +1,6 @@
 # Wiki Index
 
-最終更新: 2026-12-03 (275bb32 + backend を Laravel 風構成 + DDD の層に組み替えた未コミット作業ツリー)
+最終更新: 2026-12-03 (ecbfc0a + backend を axum から ferro-rs 0.3.10 へ移行した未コミット作業ツリー)
 
 運用ルールは [SCHEMA.md](SCHEMA.md)、操作は `/wiki` スキル（compile / ingest / query / lint / sync）。
 
@@ -9,8 +9,8 @@
 - [auth (backend)](contexts/backend-auth.md) — アカウント登録・ログイン・JWT 発行と現在アカウント取得（Action は RegisterAccount / AttemptLogin / GetAccount）
 - [community (backend)](contexts/backend-community.md) — コミュニティ作成・閲覧とメンバーシップ管理（参加・脱退・承認・拒否）。Action 構造体 + CommunityPolicy、メンバー一覧は Read モデル
 - [event (backend)](contexts/backend-event.md) — コミュニティ配下のイベント作成（DRAFT）とイベント一覧。Action は CreateEvent / ListEvents
-- [shared（共有カーネルと横断基盤）](contexts/backend-shared.md) — domain/shared の共有カーネル（ID・列挙マクロ・Page・RepositoryError・EventDispatcher）と、bootstrap / config / app/http の横断基盤（ミドルウェア・例外ハンドラ・OpenAPI）
-- [infrastructure (backend)](contexts/backend-infrastructure.md) — ポートのアダプタ（database = 接続と sqlx::migrate! / persistence = Sqlite*Repository / security = JwtGuard・BcryptHasher）とテストの構成（feature / unit / support）
+- [shared（共有カーネルと横断基盤）](contexts/backend-shared.md) — domain/shared の共有カーネル（ID・列挙マクロ・Page・RepositoryError・EventDispatcher）と、bootstrap / config / app/http の横断基盤（HttpKernel・ferro の Middleware・例外ハンドラ・OpenAPI）
+- [infrastructure (backend)](contexts/backend-infrastructure.md) — ポートのアダプタ（database = 接続と sqlx::migrate! / persistence = Sqlite*Repository / security = JwtGuard・BcryptHasher）とテストの構成（feature / unit / support。TestCase は空きポートで HttpKernel を起動）
 - [auth (frontend)](contexts/frontend-auth.md) — ログイン・登録画面と認証状態管理（Auth コンテキスト / token / api クライアント）
 - [community (frontend)](contexts/frontend-community.md) — コミュニティ・イベント・メンバーの一覧/詳細/作成画面と共有 UI・ルート・proxy
 
@@ -53,7 +53,7 @@ bounded context 別サブフォルダで整理（横断ページは domain/ 直�
 
 ## Patterns
 
-- [Laravel 風構成 + DDD の層](patterns/laravel-style-layout.md) — backend の Laravel 風ディレクトリと DDD の 4 層の対応、1 リクエストの流れ、新しいエンドポイントの追加手順
+- [Laravel 風構成 + DDD の層](patterns/laravel-style-layout.md) — ferro-rs 上の Laravel 風ディレクトリと DDD の 4 層の対応、自前の HttpKernel、1 リクエストの流れ、新しいエンドポイントの追加手順
 - [リポジトリはポート](patterns/repository-port.md) — domain の repository trait（impl Future + Send）を infrastructure/persistence の Sqlite*Repository が実装し、失敗を RepositoryError に変換する
 - [Result<T, E>](patterns/result-type.md) — 例外を投げず成功/失敗を型で表現する。std の Result + ドメインエラー / Action ごとのエラー enum
 - [Branded Types（newtype ID）](patterns/branded-types.md) — 旧 TS 実装の型安全な ID に相当する newtype ID（AccountId / CommunityId / MemberId / EventId）を entity_id! マクロで定義し、取り違えをコンパイル時に防ぐ

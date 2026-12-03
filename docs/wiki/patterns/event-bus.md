@@ -11,7 +11,7 @@ sources:
   - backend/src/application/community/create_community.rs
   - docs/decision-logs/arch-20260419-in-memory-event-bus.md
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+verified: ecbfc0a
 ---
 
 # Event Bus（EventDispatcher）
@@ -23,7 +23,7 @@ verified: 275bb32
 - `EventDispatcher<E>` — `RwLock<Vec<Box<dyn Fn(&E) + Send + Sync>>>` を持つジェネリック struct（`E` に trait 制約なし。`Default` で空のディスパッチャを作る）
   - `listen(listener)` — **イベント種別での絞り込みは無く**、全イベントが全リスナーに渡る。リスナーは同期の `Fn(&E)`
   - `dispatch(&event)` — 登録リスナーを登録順に同期呼び出し
-- ドメイン層に置かれ、axum / sqlx に依存しない
+- ドメイン層に置かれ、ferro / sqlx に依存しない
 
 ## 使用箇所
 

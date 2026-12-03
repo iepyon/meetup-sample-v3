@@ -17,7 +17,7 @@ sources:
   - backend/src/infrastructure/persistence/community_repository.rs
   - backend/src/infrastructure/persistence/community_member_repository.rs
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+verified: ecbfc0a
 ---
 
 # community (backend)

@@ -1,12 +1,11 @@
-use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
-use serde_json::{Value, json};
+use ferro::{HttpResponse, Request};
+use http::StatusCode;
+use serde_json::json;
 
-use super::new_id;
+use super::{new_id, respond};
 use crate::app::exceptions::ApiResult;
 use crate::app::http::middleware::Auth;
-use crate::app::http::requests::{IndexEventRequest, StoreEventRequest};
+use crate::app::http::requests::{IndexEventRequest, StoreEventRequest, validated};
 use crate::app::http::resources::{EventResource, EventSummaryResource};
 use crate::app::policies::CommunityPolicy;
 use crate::app::providers::AppState;
@@ -14,11 +13,9 @@ use crate::application::event::{CreateEvent, ListEvents};
 use crate::domain::event::{EventId, NewEvent};
 
 /// GET /communities/{id}/events - イベント一覧（DRAFT は作成者のみ）
-pub async fn index(
-    State(state): State<AppState>,
-    auth: Auth,
-    request: IndexEventRequest,
-) -> ApiResult<Json<Value>> {
+pub async fn index(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: IndexEventRequest = validated(&mut req).await?;
+    let auth = Auth::from_request(&state, &req);
     let page = ListEvents {
         communities: &state.communities(),
         members: &state.members(),
@@ -28,15 +25,16 @@ pub async fn index(
     .await?;
     let events: Vec<EventSummaryResource> =
         page.items.iter().map(EventSummaryResource::from).collect();
-    Ok(Json(json!({ "events": events, "total": page.total })))
+    respond(
+        StatusCode::OK,
+        json!({ "events": events, "total": page.total }),
+    )
 }
 
 /// POST /communities/{id}/events - イベント作成（ACTIVE な OWNER / ADMIN のみ）
-pub async fn store(
-    State(state): State<AppState>,
-    auth: Auth,
-    request: StoreEventRequest,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn store(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: StoreEventRequest = validated(&mut req).await?;
+    let auth = Auth::from_request(&state, &req);
     let account_id = auth.authenticated()?;
     CommunityPolicy {
         members: &state.members(),
@@ -62,8 +60,8 @@ pub async fn store(
         now: chrono::Utc::now(),
     })
     .await?;
-    Ok((
+    respond(
         StatusCode::CREATED,
-        Json(json!({ "event": EventResource::from(&event) })),
-    ))
+        json!({ "event": EventResource::from(&event) }),
+    )
 }

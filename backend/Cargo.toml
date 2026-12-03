@@ -2,7 +2,7 @@
 name = "meetup-backend"
 version.workspace = true
 edition.workspace = true
-description = "Meetup community management API backend (Rust / axum / sqlx)"
+description = "Meetup community management API backend (Rust / ferro-rs / sqlx)"
 
 [lib]
 name = "meetup_backend"
@@ -13,10 +13,16 @@ name = "meetup-backend"
 path = "src/main.rs"
 
 [dependencies]
-axum = "0.8"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
-tower = "0.5"
-tower-http = { version = "0.6", features = ["fs"] }
+# Laravel 風フレームワーク。マクロが `::ferro` を参照するため `ferro` の名前で読む。
+# ルーター・Request / HttpResponse・Middleware だけを使い、グローバル状態を持つ Server / Cache / Auth は使わない
+ferro = { package = "ferro-rs", version = "=0.3.10", default-features = false }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http = "1"
+bytes = "1"
+http-body-util = "0.1"
+mime_guess = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "fs", "sync", "time"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,3 +35,5 @@ bcrypt = "0.17"
 [dev-dependencies]
 meetup-test-macros = { path = "../test-macros" }
 http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }

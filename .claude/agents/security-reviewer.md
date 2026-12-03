@@ -21,7 +21,7 @@ tools: Read, Grep, Glob, Bash
 - JWT の検証・有効期限・秘密鍵の扱いが安全か
 
 ### 入力検証（Injection / Insecure Design）
-- 全 API エンドポイントが FormRequest（`app/http/requests/`）で検証され、検証（400）→ 認証（`Auth` extractor の `authenticated()`、401）→ 認可（`app/policies/`、403）の順が保たれているか
+- 全 API エンドポイントが FormRequest（`app/http/requests/`）で検証され、検証（400）→ 認証（`Auth::from_request(..).authenticated()`、401）→ 認可（`app/policies/`、403）の順が保たれているか
 - **sqlx のクエリが文字列連結で組み立てられていないか**（値は必ず `.bind()` / `push_bind()`）。連結があれば must-fix
 - 外部入力がバリデーションを経ずに DB・ファイル・レスポンスに渡っていないか
 

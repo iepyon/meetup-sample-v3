@@ -1,7 +1,7 @@
 //! Feature テスト（Laravel の `tests/Feature` 相当）。
 //!
 //! HTTP リクエストをアプリに送り、応答とその副作用を検証する。テストごとにインメモリ SQLite の
-//! アプリを作り、ポートは開かず `oneshot` で直接呼ぶ。1 バイナリにまとめ、観点ごとにファイルを分ける。
+//! アプリを 127.0.0.1 の空きポートで起動し、実際の HTTP で呼ぶ。1 バイナリにまとめ、観点ごとにファイルを分ける。
 //! 絞り込み: `cargo test -p meetup-backend --test feature member_test::`
 
 #[path = "../support/mod.rs"]

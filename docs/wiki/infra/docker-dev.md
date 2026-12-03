@@ -49,7 +49,7 @@ verified: 5891e84
 
 ## d dev と d e2e の併用
 
-- 同時に実行してよい。`e2e/src/server.rs` が `Application::configure(..).with_throttle(ThrottleConfig::disabled()).with_frontend(Some(dist)).create()` のアプリを、インメモリ SQLite（`database::connect`）・`127.0.0.1:0`（空きポート）でテストごとに同一プロセス起動し、`target/e2e-dist`（`E2E_FRONTEND_DIST` で上書き可）のビルド済み SPA を同一オリジンで配信する。3000 / 5173・`dev.db`・`frontend/dist` を共有しない
+- 同時に実行してよい。`e2e/src/server.rs` が `Application::configure(..).with_throttle(ThrottleConfig::disabled()).with_frontend(Some(dist)).create()` の `HttpKernel` を `kernel.serve(listener, oneshot 受信)` で、インメモリ SQLite（`database::connect`）・`127.0.0.1:0`（空きポート）でテストごとに同一プロセス起動し、`target/e2e-dist`（`E2E_FRONTEND_DIST` で上書き可）のビルド済み SPA を同一オリジンで配信する（`TestServer` の drop で停止）。3000 / 5173・`dev.db`・`frontend/dist` を共有しない
 - レート制限はハーネスがアプリへ直接無効化を渡すので、`RATE_LIMIT_DISABLED` 環境変数は使わない。旧 Playwright 構成の「`d dev` の backend を再利用して 429 で落ちる」問題は構造上起きなくなった
 - ブラウザは `chromium` / `google-chrome` などを自動検出し、テストごとに専用プロファイルで起動する。`CHROME=<実行ファイル>` で差し替えられる（詳細は `e2e/CLAUDE.md`）
 

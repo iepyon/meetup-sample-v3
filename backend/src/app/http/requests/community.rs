@@ -2,7 +2,7 @@ use super::rules::{
     DESCRIPTION_MAX_CHARS, NAME_MAX_CHARS, optional_nullable_string, optional_query_enum,
     page_params, required_enum, required_string,
 };
-use super::{FormRequest, RequestInput, form_request};
+use super::{FormRequest, RequestInput};
 use crate::app::exceptions::ApiResult;
 use crate::domain::community::{CommunityCategory, CommunityId, CommunityVisibility, MemberId};
 use crate::domain::shared::Page;
@@ -115,11 +115,3 @@ impl FormRequest for IndexMemberRequest {
         })
     }
 }
-
-form_request!(
-    StoreCommunityRequest,
-    IndexCommunityRequest,
-    CommunityRequest,
-    MemberRequest,
-    IndexMemberRequest,
-);

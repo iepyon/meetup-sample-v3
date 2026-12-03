@@ -1,10 +1,10 @@
-use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
+use ferro::{HttpResponse, Request};
+use http::StatusCode;
 
+use super::respond;
 use crate::app::exceptions::ApiResult;
 use crate::app::http::middleware::Auth;
-use crate::app::http::requests::MemberRequest;
+use crate::app::http::requests::{MemberRequest, validated};
 use crate::app::http::resources::MemberResource;
 use crate::app::policies::CommunityPolicy;
 use crate::app::providers::AppState;
@@ -30,11 +30,9 @@ async fn authorize_review(
 }
 
 /// PATCH /communities/{id}/members/{memberId}/approve - 参加申請の承認
-pub async fn approve(
-    State(state): State<AppState>,
-    auth: Auth,
-    request: MemberRequest,
-) -> ApiResult<Json<MemberResource>> {
+pub async fn approve(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: MemberRequest = validated(&mut req).await?;
+    let auth = Auth::from_request(&state, &req);
     let command = authorize_review(&state, &auth, request).await?;
     let member = ApproveMember {
         communities: &state.communities(),
@@ -43,15 +41,13 @@ pub async fn approve(
     }
     .execute(command)
     .await?;
-    Ok(Json(MemberResource::from(&member)))
+    respond(StatusCode::OK, MemberResource::from(&member))
 }
 
 /// PATCH /communities/{id}/members/{memberId}/reject - 参加申請の拒否
-pub async fn reject(
-    State(state): State<AppState>,
-    auth: Auth,
-    request: MemberRequest,
-) -> ApiResult<StatusCode> {
+pub async fn reject(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: MemberRequest = validated(&mut req).await?;
+    let auth = Auth::from_request(&state, &req);
     let command = authorize_review(&state, &auth, request).await?;
     RejectMember {
         communities: &state.communities(),
@@ -60,5 +56,5 @@ pub async fn reject(
     }
     .execute(command)
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(HttpResponse::new().status(StatusCode::NO_CONTENT.as_u16()))
 }

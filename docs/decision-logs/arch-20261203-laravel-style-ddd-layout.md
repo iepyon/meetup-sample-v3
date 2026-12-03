@@ -2,7 +2,7 @@
 
 日付: 2026-12-03
 種類: arch
-ステータス: 承認済み
+ステータス: 一部置き換え（「1. Laravel 風の Rust フレームワークは採用しない」と HTTP 基盤の axum は [arch-20261203-adopt-ferro-rs](arch-20261203-adopt-ferro-rs.md) で ferro-rs に置き換えた。構成・DDD の層・テストの分け方はこのログのまま）
 
 ## コンテキスト
 

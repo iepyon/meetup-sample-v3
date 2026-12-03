@@ -1,7 +1,7 @@
 use super::rules::{
     NAME_MAX_CHARS, required_email, required_new_password, required_password, required_string,
 };
-use super::{FormRequest, RequestInput, form_request};
+use super::{FormRequest, RequestInput};
 use crate::app::exceptions::ApiResult;
 use crate::domain::account::Email;
 
@@ -42,5 +42,3 @@ impl FormRequest for LoginRequest {
         })
     }
 }
-
-form_request!(RegisterRequest, LoginRequest);

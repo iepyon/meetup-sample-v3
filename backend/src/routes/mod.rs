@@ -8,3 +8,27 @@
 
 pub mod api;
 pub mod web;
+
+use std::future::Future;
+
+use ferro::{HttpResponse, Request, Response};
+
+use crate::app::exceptions::ApiResult;
+use crate::app::providers::AppState;
+
+/// controller のアクションにサービスコンテナを結び付け、ferro のハンドラにする
+/// （ferro のハンドラは `Fn(Request)` で状態を受け取れないため、アプリのインスタンスごとに閉じ込める）。
+pub(crate) fn action<F, Fut>(
+    state: &AppState,
+    controller: F,
+) -> impl Fn(Request) -> std::pin::Pin<Box<dyn Future<Output = Response> + Send>> + Send + Sync + 'static
+where
+    F: Fn(AppState, Request) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ApiResult<HttpResponse>> + Send + 'static,
+{
+    let state = state.clone();
+    move |req| {
+        let response = controller(state.clone(), req);
+        Box::pin(async move { response.await.map_err(HttpResponse::from) })
+    }
+}

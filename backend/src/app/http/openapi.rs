@@ -189,10 +189,10 @@ fn auth_paths() -> Value {
     json!({
                 "/auth/register": { "post": { "tags": ["Auth"], "summary": "アカウント登録",
                 "requestBody": json_body("RegisterRequest"),
-                "responses": { "201": ok_json("登録成功", "AuthResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "409": resp("メールアドレス重複") } } },
+                "responses": { "201": ok_json("登録成功", "AuthResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "411": resp("Content-Length がない（chunked）"), "413": resp("ボディが 100KB を超える"), "409": resp("メールアドレス重複") } } },
             "/auth/login": { "post": { "tags": ["Auth"], "summary": "ログイン",
                 "requestBody": json_body("LoginRequest"),
-                "responses": { "200": ok_json("ログイン成功", "AuthResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "401": resp("認証失敗") } } },
+                "responses": { "200": ok_json("ログイン成功", "AuthResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "411": resp("Content-Length がない（chunked）"), "413": resp("ボディが 100KB を超える"), "401": resp("認証失敗") } } },
             "/auth/me": { "get": { "tags": ["Auth"], "summary": "現在のアカウント情報", "security": bearer,
                 "responses": { "200": { "description": "取得成功" }, "401": resp("認証エラー"), "404": resp("アカウントなし") } } }
     })
@@ -210,7 +210,7 @@ fn community_paths() -> Value {
                 "/communities": {
                 "post": { "tags": ["Communities"], "summary": "コミュニティを作成する", "security": bearer,
                     "requestBody": json_body("CreateCommunityRequest"),
-                    "responses": { "201": ok_json("作成成功", "CommunityResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"),
+                    "responses": { "201": ok_json("作成成功", "CommunityResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "411": resp("Content-Length がない（chunked）"), "413": resp("ボディが 100KB を超える"),
                         "401": resp("認証エラー"), "409": resp("コミュニティ名重複"), "422": resp("コミュニティ数上限") } },
                 "get": { "tags": ["Communities"], "summary": "コミュニティ一覧を取得する",
                     "description": "?member=me で自分が所属するコミュニティのみ取得（認証必要）。",
@@ -258,7 +258,7 @@ fn event_paths() -> Value {
                 "/communities/{id}/events": {
                 "post": { "tags": ["Events"], "summary": "イベントを作成する（DRAFT）", "security": bearer, "parameters": [id_param("id")],
                     "requestBody": json_body("CreateEventRequest"),
-                    "responses": { "201": ok_json("作成成功", "EventResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "401": resp("認証エラー"),
+                    "responses": { "201": ok_json("作成成功", "EventResponse"), "400": resp("バリデーションエラー"), "415": resp("Content-Type が application/json でない"), "411": resp("Content-Length がない（chunked）"), "413": resp("ボディが 100KB を超える"), "401": resp("認証エラー"),
                         "403": resp("権限なし"), "404": resp("見つからない"), "422": resp("日時不正") } },
                 "get": { "tags": ["Events"], "summary": "コミュニティのイベント一覧を取得する",
                     "parameters": [id_param("id"), page_params()[0].clone(), page_params()[1].clone()],

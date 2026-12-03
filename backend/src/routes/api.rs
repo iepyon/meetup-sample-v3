@@ -1,48 +1,34 @@
-use axum::Router;
-use axum::routing::{delete, get, patch, post};
+use ferro::{Router, delete, get, group, patch, post};
 
+use super::action;
 use crate::app::http::controllers::{
     auth_controller, community_controller, community_event_controller, community_member_controller,
     member_application_controller,
 };
 use crate::app::providers::AppState;
 
-pub fn routes() -> Router<AppState> {
-    Router::new()
-        // Auth
-        .route("/auth/register", post(auth_controller::register))
-        .route("/auth/login", post(auth_controller::login))
-        .route("/auth/me", get(auth_controller::me))
-        // Community
-        .route(
-            "/communities",
-            get(community_controller::index).post(community_controller::store),
-        )
-        .route("/communities/{id}", get(community_controller::show))
+pub fn routes(router: Router, state: &AppState) -> Router {
+    let s = state;
+    let router = group!("/auth", {
+        post!("/register", action(s, auth_controller::register)),
+        post!("/login", action(s, auth_controller::login)),
+        get!("/me", action(s, auth_controller::me)),
+    })
+    .register(router);
+    let router = get!("/communities", action(s, community_controller::index)).register(router);
+    let router = post!("/communities", action(s, community_controller::store)).register(router);
+    let router = get!("/communities/{id}", action(s, community_controller::show)).register(router);
+    group!("/communities/{id}", {
         // Member
-        .route(
-            "/communities/{id}/members",
-            get(community_member_controller::index).post(community_member_controller::store),
-        )
-        .route(
-            "/communities/{id}/members/me",
-            delete(community_member_controller::destroy_me),
-        )
-        .route(
-            "/communities/{id}/members/{memberId}",
-            delete(community_member_controller::destroy),
-        )
-        .route(
-            "/communities/{id}/members/{memberId}/approve",
-            patch(member_application_controller::approve),
-        )
-        .route(
-            "/communities/{id}/members/{memberId}/reject",
-            patch(member_application_controller::reject),
-        )
+        get!("/members", action(s, community_member_controller::index)),
+        post!("/members", action(s, community_member_controller::store)),
+        delete!("/members/me", action(s, community_member_controller::destroy_me)),
+        delete!("/members/{memberId}", action(s, community_member_controller::destroy)),
+        patch!("/members/{memberId}/approve", action(s, member_application_controller::approve)),
+        patch!("/members/{memberId}/reject", action(s, member_application_controller::reject)),
         // Event
-        .route(
-            "/communities/{id}/events",
-            get(community_event_controller::index).post(community_event_controller::store),
-        )
+        get!("/events", action(s, community_event_controller::index)),
+        post!("/events", action(s, community_event_controller::store)),
+    })
+    .register(router)
 }

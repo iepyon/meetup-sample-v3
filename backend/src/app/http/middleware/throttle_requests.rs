@@ -3,10 +3,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::extract::{ConnectInfo, Request, State};
-use axum::http::{Method, StatusCode};
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use ferro::{Middleware, Next, Request, Response, async_trait};
+use http::{HeaderMap, Method, StatusCode};
 
 use crate::app::exceptions::ApiError;
 
@@ -100,56 +98,61 @@ fn parse_forwarded_ip(value: &str) -> Option<IpAddr> {
 /// リバースプロキシ 1 段を信頼し、X-Forwarded-For の末尾を採用する（`trust proxy: 1` 相当）。
 /// 同名ヘッダが複数行ある場合は最後の行（信頼するプロキシが追加した行）を使う。
 /// IP として解釈できない値は使わず接続元 IP にする（任意文字列でバケットを増やされないよう）。
-fn client_ip(req: &Request, trust_proxy: bool) -> String {
+/// 接続元は `app::http::kernel` がリクエストの extensions に入れた `SocketAddr`。
+fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
     let forwarded = trust_proxy
-        .then(|| req.headers().get_all("x-forwarded-for").iter().next_back())
+        .then(|| headers.get_all("x-forwarded-for").iter().next_back())
         .flatten()
         .and_then(|v| v.to_str().ok())
         .and_then(|xff| xff.split(',').next_back())
         .and_then(parse_forwarded_ip);
     forwarded
-        .or_else(|| {
-            req.extensions()
-                .get::<ConnectInfo<SocketAddr>>()
-                .map(|c| c.0.ip())
-        })
+        .or_else(|| peer.map(|p| p.ip()))
         .map(rate_limit_key)
         .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn too_many_requests() -> Response {
-    ApiError::new(
+    Err(ApiError::new(
         StatusCode::TOO_MANY_REQUESTS,
         "TOO_MANY_REQUESTS",
         "リクエストが多すぎます。しばらく待ってください",
     )
-    .into_response()
+    .into())
 }
 
 /// レート制限（Laravel の `throttle` ミドルウェア相当）。
 /// 全体・未ログインで読める公開 GET・ログイン/登録の 3 種類のバケットで、IP あたり/分の回数を制限する。
-pub async fn throttle_requests(
-    State(limiter): State<Arc<RateLimiter>>,
-    req: Request,
-    next: Next,
-) -> Response {
-    let ip = client_ip(&req, limiter.trust_proxy);
-    if !limiter.check("global", &ip, GLOBAL_LIMIT) {
-        return too_many_requests();
+///
+/// カウンタはアプリのインスタンスごとに持つ（ferro 組み込みの `Throttle` はプロセス共通のキャッシュに数え、
+/// 接続元 IP も参照できないため使わない）。
+pub struct ThrottleRequests(pub Arc<RateLimiter>);
+
+#[async_trait]
+impl Middleware for ThrottleRequests {
+    async fn handle(&self, req: Request, next: Next) -> Response {
+        let limiter = &self.0;
+        let peer = req.inner().extensions.get::<SocketAddr>().copied();
+        let ip = client_ip(req.headers(), peer, limiter.trust_proxy);
+        if !limiter.check("global", &ip, GLOBAL_LIMIT) {
+            return too_many_requests();
+        }
+        let method = req.method().clone();
+        let path = req.path();
+        if method == Method::GET
+            && is_public_read_path(path)
+            && !limiter.check("public", &ip, PUBLIC_READ_LIMIT)
+        {
+            return too_many_requests();
+        }
+        if method == Method::POST
+            && matches!(path, "/auth/login" | "/auth/register")
+            && !limiter.check("auth", &ip, AUTH_LIMIT)
+        {
+            return too_many_requests();
+        }
+        next(req).await
     }
-    if req.method() == Method::GET
-        && is_public_read_path(req.uri().path())
-        && !limiter.check("public", &ip, PUBLIC_READ_LIMIT)
-    {
-        return too_many_requests();
-    }
-    if req.method() == Method::POST
-        && matches!(req.uri().path(), "/auth/login" | "/auth/register")
-        && !limiter.check("auth", &ip, AUTH_LIMIT)
-    {
-        return too_many_requests();
-    }
-    next.run(req).await
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ fn post_login(content_type: &str, body: impl Into<Body>) -> Request<Body> {
 fn get(uri: &str) -> Request<Body> {
     Request::builder()
         .uri(uri)
-        .body(Body::empty())
+        .body(Body::default())
         .expect("valid request")
 }
 
@@ -85,9 +85,74 @@ describe!("HTTP の共通の挙動", {
             res.assert_status(StatusCode::METHOD_NOT_ALLOWED);
             assert!(res.headers().contains_key("allow"));
         });
+
+        test!(
+            "Allow には登録済みのメソッドを並べ、OPTIONS も 405 にする",
+            async {
+                let case = TestCase::new().await;
+                let res = case.request().call("OPTIONS", "/communities", None).await;
+                res.assert_error(StatusCode::METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED")
+                    .assert_header("allow", "GET,HEAD,POST");
+            }
+        );
+
+        test!("HEAD は GET と同じ応答でボディを返さない", async {
+            let case = TestCase::new().await;
+            let res = case.request().call("HEAD", "/health", None).await;
+            res.assert_ok()
+                .assert_header("x-content-type-options", "nosniff");
+            assert!(res.text().is_empty(), "{}", res.text());
+        });
+
+        test!(
+            "フレームワークのデバッグ用エンドポイントは公開しない",
+            async {
+                let case = TestCase::new().await;
+                for path in ["/_ferro/routes", "/_ferro/services", "/_ferro/metrics"] {
+                    case.get_json(path)
+                        .await
+                        .assert_error(StatusCode::NOT_FOUND, "NOT_FOUND");
+                }
+            }
+        );
     });
 
     describe!("リクエストボディ", {
+        test!(
+            "長さのない（chunked）ボディは上限を検査できないため 411",
+            async {
+                let case = TestCase::new().await;
+                let req = Request::builder()
+                    .method("POST")
+                    .uri("/auth/login")
+                    .header("content-type", "application/json")
+                    .header("transfer-encoding", "chunked")
+                    .body(Body::from("{}"))
+                    .expect("valid request");
+                case.send(req)
+                    .await
+                    .assert_error(StatusCode::LENGTH_REQUIRED, "LENGTH_REQUIRED");
+            }
+        );
+
+        test!(
+            "Transfer-Encoding を重ねて先頭を読めない値にしても上限検査をすり抜けない",
+            async {
+                let case = TestCase::new().await;
+                let mut raw = b"POST /auth/register HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+                    Content-Type: application/json\r\nTransfer-Encoding: \xff\r\n\
+                    Transfer-Encoding: chunked\r\n\r\n"
+                    .to_vec();
+                raw.extend_from_slice(b"2\r\n{}\r\n0\r\n\r\n");
+                let status_line = send_raw(case.addr(), &raw).await;
+                assert!(
+                    status_line.starts_with("HTTP/1.1 411")
+                        || status_line.starts_with("HTTP/1.1 400"),
+                    "unexpected: {status_line}"
+                );
+            }
+        );
+
         test!("壊れた JSON は 400 の INVALID_JSON になる", async {
             let case = TestCase::new().await;
             case.send(post_login("application/json", "{not json"))
@@ -137,7 +202,7 @@ describe!("HTTP の共通の挙動", {
                     .method("POST")
                     .uri(format!("/communities/{id}/members"))
                     .header("authorization", format!("Bearer {}", user.token))
-                    .body(Body::empty())
+                    .body(Body::default())
                     .expect("valid request");
                 case.send(req).await.assert_created();
             }
@@ -237,3 +302,17 @@ describe!("HTTP の共通の挙動", {
         );
     });
 });
+
+/// 生のバイト列を送り、応答の 1 行目（ステータス行）を返す
+async fn send_raw(addr: std::net::SocketAddr, raw: &[u8]) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+    stream.write_all(raw).await.expect("write");
+    let mut out = Vec::new();
+    stream.read_to_end(&mut out).await.expect("read");
+    String::from_utf8_lossy(&out)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}

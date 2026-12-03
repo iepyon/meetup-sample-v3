@@ -10,8 +10,10 @@ mod test_response;
 pub use factories::event_payload;
 pub use test_case::TestCase;
 
-pub use axum::body::Body;
-pub use axum::http::{Request, StatusCode};
+pub use http::{Request, StatusCode};
+
+/// テストのリクエストボディ（`Body::default()` で空、`Body::from(..)` で文字列）
+pub type Body = http_body_util::Full<bytes::Bytes>;
 pub use serde_json::{Value, json};
 
 /// テスト用の JWT 署名鍵（32 バイト以上）

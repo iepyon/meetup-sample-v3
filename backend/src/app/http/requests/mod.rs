@@ -1,8 +1,8 @@
 //! FormRequest（Laravel の `FormRequest` 相当）。
 //!
 //! 1 ルート = 1 リクエスト型で、パス・クエリ・ボディの検証を `validate` に宣言的に書く。
-//! 型は axum の extractor として controller の**最後の引数**に置く。検証に失敗すると
-//! controller は呼ばれず 400 になる（認証の 401 は controller 内で判定するため、検証が先に行われる）。
+//! controller は最初に `validated::<XxxRequest>(&mut req)` を呼ぶ。検証に失敗すると
+//! 400 になる（認証の 401 はその後で判定するため、検証が先に行われる）。
 
 mod auth;
 mod community;
@@ -18,6 +18,8 @@ pub use community::{
 pub use event::{IndexEventRequest, StoreEventRequest};
 pub use input::RequestInput;
 
+use ferro::Request;
+
 use crate::app::exceptions::ApiResult;
 
 pub trait FormRequest: Sized {
@@ -27,27 +29,9 @@ pub trait FormRequest: Sized {
     fn validate(input: &RequestInput) -> ApiResult<Self>;
 }
 
-/// `FormRequest` を axum の `FromRequest` として使えるようにする（orphan rule のため型ごとに実装する）。
-macro_rules! form_request {
-    ($($request:ty),+ $(,)?) => {$(
-        impl<S: Send + Sync> axum::extract::FromRequest<S> for $request {
-            type Rejection = axum::response::Response;
-
-            async fn from_request(
-                req: axum::extract::Request,
-                state: &S,
-            ) -> Result<Self, Self::Rejection> {
-                let input = $crate::app::http::requests::RequestInput::extract(
-                    req,
-                    state,
-                    <Self as $crate::app::http::requests::FormRequest>::HAS_BODY,
-                )
-                .await?;
-                <Self as $crate::app::http::requests::FormRequest>::validate(&input)
-                    .map_err(axum::response::IntoResponse::into_response)
-            }
-        }
-    )+};
+/// FormRequest で検証する（Laravel のコントローラー引数の型注入に相当）。
+/// controller の最初に呼ぶ。検証に失敗すると 400 で、認証（401）より先に返る。
+pub async fn validated<T: FormRequest>(req: &mut Request) -> ApiResult<T> {
+    let input = RequestInput::extract(req, T::HAS_BODY).await?;
+    T::validate(&input)
 }
-
-pub(crate) use form_request;

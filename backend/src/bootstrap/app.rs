@@ -1,30 +1,26 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::Router;
-use axum::extract::DefaultBodyLimit;
-use axum::middleware::{from_fn, from_fn_with_state};
-use tower_http::services::{ServeDir, ServeFile};
+use ferro::Router;
+use ferro::middleware::{BoxedMiddleware, into_boxed};
 
-use crate::app::http::controllers::system_controller;
+use crate::app::http::kernel::{Fallback, HttpKernel};
 use crate::app::http::middleware::{
-    RateLimiter, ensure_json_body, normalize_error_responses, security_headers,
-    serve_spa_for_html_navigation, set_cache_headers, throttle_requests,
+    EnsureJsonBody, RateLimiter, SecurityHeaders, ServeSpa, SetCacheHeaders, ThrottleRequests,
 };
 use crate::app::providers::AppState;
 use crate::config::ThrottleConfig;
 use crate::routes;
 
-/// リクエストボディの上限（旧 express.json() の既定 100kb と同じ）
-const BODY_LIMIT_BYTES: usize = 100 * 1024;
-
 /// HTTP アプリケーションのビルダー（Laravel 11 の
 /// `Application::configure()->withRouting()->withMiddleware()->create()` 相当）。
 ///
 /// ```ignore
-/// let router = Application::configure(state)
+/// let kernel = Application::configure(state)
 ///     .with_throttle(config.app.throttle)
 ///     .with_frontend(config.app.frontend_dist)
 ///     .create();
+/// kernel.serve(listener, shutdown_signal).await;
 /// ```
 pub struct Application {
     state: AppState,
@@ -53,34 +49,25 @@ impl Application {
         self
     }
 
-    /// ルートとミドルウェアを組み立てる。
-    /// SPA 配信もレート制限・Cache-Control・セキュリティヘッダの内側に置く
-    /// （layer の後で fallback を差し替えると、新しい fallback には layer がかからないため）。
-    pub fn create(self) -> Router {
-        let router = Router::new()
-            .merge(routes::web::routes())
-            .merge(routes::api::routes());
-        let router = match self.frontend_dist {
-            Some(dist) => {
-                let index = ServeFile::new(format!("{dist}/index.html"));
-                let dist = Arc::new(dist);
-                router
-                    .fallback_service(ServeDir::new(dist.as_str()).fallback(index))
-                    .layer(from_fn(move |req, next| {
-                        serve_spa_for_html_navigation(Arc::clone(&dist), req, next)
-                    }))
-            }
-            None => router.fallback(system_controller::not_found),
-        };
-        let limiter = Arc::new(RateLimiter::new(self.throttle));
-        // 後に積んだ layer ほど外側（先に実行される）
-        router
-            .layer(DefaultBodyLimit::max(BODY_LIMIT_BYTES))
-            .layer(from_fn(ensure_json_body))
-            .layer(from_fn(set_cache_headers))
-            .layer(from_fn_with_state(limiter, throttle_requests))
-            .layer(from_fn(normalize_error_responses))
-            .layer(from_fn(security_headers))
-            .with_state(self.state)
+    /// ルート（ferro の `Router`）とグローバルミドルウェアを組み立てて HTTP カーネルにする。
+    /// SPA 配信もレート制限・Cache-Control・セキュリティヘッダの内側に置く。
+    pub fn create(self) -> HttpKernel {
+        let router = routes::web::routes(Router::new(), &self.state);
+        let router = routes::api::routes(router, &self.state);
+        let dist = self.frontend_dist.map(|dist| Arc::new(PathBuf::from(dist)));
+
+        // 先に積んだものほど外側（先に実行される）
+        let mut middleware: Vec<BoxedMiddleware> = vec![
+            into_boxed(SecurityHeaders),
+            into_boxed(ThrottleRequests(Arc::new(RateLimiter::new(self.throttle)))),
+            into_boxed(SetCacheHeaders),
+        ];
+        if let Some(dist) = &dist {
+            middleware.push(into_boxed(ServeSpa::new(Arc::clone(dist))));
+        }
+        middleware.push(into_boxed(EnsureJsonBody));
+
+        let fallback = dist.map_or(Fallback::NotFound, Fallback::Spa);
+        HttpKernel::new(router, middleware, fallback)
     }
 }

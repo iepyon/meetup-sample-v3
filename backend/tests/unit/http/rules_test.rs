@@ -1,7 +1,7 @@
 //! 検証ルール（`app/http/requests/rules.rs`）
 use std::collections::HashMap;
 
-use axum::body::Bytes;
+use bytes::Bytes;
 use meetup_backend::app::http::requests::rules::*;
 use meetup_backend::domain::account::EMAIL_MAX_CHARS;
 use meetup_backend::domain::shared::Page;

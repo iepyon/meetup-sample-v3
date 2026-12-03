@@ -12,7 +12,7 @@ sources:
   - backend/src/application/community/leave_community.rs
   - docs/decision-logs/arch-20261127-rewrite-in-rust.md
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+verified: ecbfc0a
 ---
 
 # Discriminated Union Errors
@@ -32,7 +32,7 @@ verified: 275bb32
 
 ## HTTP へのマッピング（app/exceptions/handler.rs）
 
-`impl From<XxxError> for ApiError` を全コンテキスト分ここに置く（Laravel の例外ハンドラの `render` 相当）。controller は Action の `Result` に `?` を付けるだけで、`ApiError`（`app/exceptions/api_error.rs`）の `IntoResponse` が `{ "code": "...", "message": "..." }` にする。包んだドメインエラーは `LeaveCommunityError::Membership(e) => e.into()` のように `From<MembershipError>` / `From<EventScheduleError>` へ委譲する。
+`impl From<XxxError> for ApiError` を全コンテキスト分ここに置く（Laravel の例外ハンドラの `render` 相当）。controller は Action の `Result` に `?` を付けるだけで、`ApiError`（`app/exceptions/api_error.rs`）を `routes::action` が `impl From<ApiError> for ferro::HttpResponse` で `{ "code": "...", "message": "..." }` の応答にする（ferro のハンドラは `Result<HttpResponse, HttpResponse>` を返す）。包んだドメインエラーは `LeaveCommunityError::Membership(e) => e.into()` のように `From<MembershipError>` / `From<EventScheduleError>` へ委譲する。
 
 - `match` に **`_` 節を書かない** — バリアント追加漏れをコンパイルエラーにする
 - ドメインエラー → 422: `OWNER_CANNOT_LEAVE` / `MEMBER_ALREADY_ACTIVE` / `CANNOT_REJECT_OWNER` / `MEMBER_NOT_PENDING` / `EVENT_DATE_IN_PAST` / `EVENT_END_BEFORE_START`

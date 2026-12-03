@@ -14,7 +14,8 @@ sources:
   - backend/src/config/auth.rs
   - docs/decision-logs/arch-20261127-rewrite-in-rust.md
   - docs/decision-logs/arch-20261203-laravel-style-ddd-layout.md
-verified: 275bb32
+  - docs/decision-logs/arch-20261203-adopt-ferro-rs.md
+verified: ecbfc0a
 ---
 
 # auth (backend)
@@ -46,12 +47,12 @@ verified: 275bb32
 - `JwtGuard`（`jwt.rs`）— `issue(&AccountId)` / `verify(token) -> Option<AccountId>`。HS256、有効期限 24 時間、claims は `accountId` / `iat` / `exp`（旧実装と互換）。`AppState::new(pool, jwt_secret)` が生成し、`state.guard()` で取り出す
 - 署名鍵は `config/auth.rs` の `AuthConfig::from_lookup` → `validate_jwt_secret` が起動時に検証する（未設定・空白のみ・32 バイト未満は `Config::from_env` がエラーを返し、`main.rs` が終了する。既定値へのフォールバックなし）
 - `BcryptHasher`（`bcrypt_hasher.rs`）— cost 10、`spawn_blocking` で実行。該当アカウントがない検証にはダミーハッシュを使う
-- `Auth` extractor（`app/http/middleware/authenticate.rs`）が `Authorization: Bearer <JWT>` を `JwtGuard::verify` にかける。他コンテキストの認証もすべてこれを使う
+- `Auth`（`app/http/middleware/authenticate.rs`）— controller が FormRequest の検証後に `Auth::from_request(&state, &req)` で作り、`Authorization: Bearer <JWT>` を `JwtGuard::verify` にかける（作成時には拒否しない）。他コンテキストの認証もすべてこれを使う。ferro 組み込みの `Auth` はセッション前提のため使わない（[adopt-ferro-rs](../../decision-logs/arch-20261203-adopt-ferro-rs.md)）
 
 ## 連携・特記
 
 - ドメインイベントの発行・購読ともに**なし**（[Event Bus](../patterns/event-bus.md) は community / event のみ発行）
-- ログイン・登録は `throttle_requests` の `auth` バケット（IP あたり 20 回/分）でも制限される（[shared（横断基盤）](backend-shared.md)）
+- ログイン・登録は `ThrottleRequests` の `auth` バケット（IP あたり 20 回/分）でも制限される（[shared（横断基盤）](backend-shared.md)）
 
 ## 関連
 

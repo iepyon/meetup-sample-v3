@@ -1,12 +1,13 @@
-use axum::Json;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use ferro::HttpResponse;
+use http::StatusCode;
 use serde_json::json;
 
 /// API エラー。`{ "code": "...", "message": "..." }` 形式の HTTP レスポンスに変換される。
 ///
 /// controller・FormRequest・Policy が `?` で返し、ドメイン / ユースケースのエラーは
 /// `handler.rs` の `From` 実装でここに変換する（Laravel の例外ハンドラの `render` 相当）。
+/// ferro のハンドラは `Result<HttpResponse, HttpResponse>` を返すため、`From<ApiError> for HttpResponse`
+/// で `?` がそのまま使える。ferro 自身のエラー（`{ "message" }` 形式・詳細を含み得る）は外に出さない。
 #[derive(Debug, Clone)]
 pub struct ApiError {
     pub status: StatusCode,
@@ -53,7 +54,7 @@ impl ApiError {
         )
     }
 
-    /// 形の壊れたリクエスト（クエリ・パスのデコード失敗）。axum の 400 を正規化した応答と同じ
+    /// 形の壊れたリクエスト（クエリ・パスのデコード失敗）
     pub fn bad_request() -> Self {
         Self::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", "Bad request")
     }
@@ -72,12 +73,15 @@ impl ApiError {
     }
 }
 
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(json!({ "code": self.code, "message": self.message })),
-        )
-            .into_response()
+impl ApiError {
+    pub fn into_response(self) -> HttpResponse {
+        HttpResponse::json(json!({ "code": self.code, "message": self.message }))
+            .status(self.status.as_u16())
+    }
+}
+
+impl From<ApiError> for HttpResponse {
+    fn from(error: ApiError) -> Self {
+        error.into_response()
     }
 }

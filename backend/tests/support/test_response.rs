@@ -1,7 +1,8 @@
-use axum::body::Bytes;
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use bytes::Bytes;
+use http::{HeaderMap, StatusCode};
 use http_body_util::BodyExt;
+use hyper::Response;
+use hyper::body::Incoming;
 use serde_json::Value;
 
 /// 応答とアサーション（Laravel の `TestResponse` 相当）。アサーションは `&Self` を返し、続けて書ける。
@@ -20,7 +21,7 @@ pub struct TestResponse {
 }
 
 impl TestResponse {
-    pub(super) async fn from_response(res: Response) -> Self {
+    pub(super) async fn from_response(res: Response<Incoming>) -> Self {
         let status = res.status();
         let headers = res.headers().clone();
         let body = res

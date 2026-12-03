@@ -1,12 +1,11 @@
-use axum::Json;
-use axum::extract::State;
-use axum::http::StatusCode;
+use ferro::{HttpResponse, Request};
+use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::new_id;
+use super::{new_id, respond};
 use crate::app::exceptions::{ApiError, ApiResult};
 use crate::app::http::middleware::Auth;
-use crate::app::http::requests::{LoginRequest, RegisterRequest};
+use crate::app::http::requests::{LoginRequest, RegisterRequest, validated};
 use crate::app::http::resources::AccountResource;
 use crate::app::providers::AppState;
 use crate::application::auth::{AttemptLogin, GetAccount, RegisterAccount, RegisterAccountCommand};
@@ -22,10 +21,8 @@ fn token_response(state: &AppState, account: &Account) -> ApiResult<Value> {
 }
 
 /// POST /auth/register - アカウント登録
-pub async fn register(
-    State(state): State<AppState>,
-    request: RegisterRequest,
-) -> ApiResult<(StatusCode, Json<Value>)> {
+pub async fn register(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: RegisterRequest = validated(&mut req).await?;
     let account = RegisterAccount {
         accounts: &state.accounts(),
         hasher: state.hasher(),
@@ -38,27 +35,32 @@ pub async fn register(
         now: chrono::Utc::now(),
     })
     .await?;
-    Ok((StatusCode::CREATED, Json(token_response(&state, &account)?)))
+    respond(StatusCode::CREATED, token_response(&state, &account)?)
 }
 
 /// POST /auth/login - ログイン
-pub async fn login(State(state): State<AppState>, request: LoginRequest) -> ApiResult<Json<Value>> {
+pub async fn login(state: AppState, mut req: Request) -> ApiResult<HttpResponse> {
+    let request: LoginRequest = validated(&mut req).await?;
     let account = AttemptLogin {
         accounts: &state.accounts(),
         hasher: state.hasher(),
     }
     .execute(&request.email, request.password)
     .await?;
-    Ok(Json(token_response(&state, &account)?))
+    respond(StatusCode::OK, token_response(&state, &account)?)
 }
 
 /// GET /auth/me - 現在のアカウント
-pub async fn me(State(state): State<AppState>, auth: Auth) -> ApiResult<Json<Value>> {
+pub async fn me(state: AppState, req: Request) -> ApiResult<HttpResponse> {
+    let auth = Auth::from_request(&state, &req);
     let account_id = auth.authenticated()?;
     let account = GetAccount {
         accounts: &state.accounts(),
     }
     .execute(&account_id)
     .await?;
-    Ok(Json(json!({ "account": AccountResource::from(&account) })))
+    respond(
+        StatusCode::OK,
+        json!({ "account": AccountResource::from(&account) }),
+    )
 }

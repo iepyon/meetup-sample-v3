@@ -21,7 +21,7 @@ async fn main() {
         .await
         .unwrap_or_else(|_| exit_with("データベースに接続できませんでした"));
 
-    let app = Application::configure(AppState::new(pool, config.auth.jwt_secret))
+    let kernel = Application::configure(AppState::new(pool, config.auth.jwt_secret))
         .with_throttle(config.app.throttle)
         .with_frontend(config.app.frontend_dist)
         .create();
@@ -32,10 +32,27 @@ async fn main() {
         .await
         .unwrap_or_else(|_| exit_with(format!("ポート {port} をバインドできませんでした")));
     println!("Server running on http://localhost:{port}");
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
-    .unwrap_or_else(|_| exit_with("サーバが異常終了しました"));
+    kernel.serve(listener, shutdown_signal()).await;
+}
+
+/// Ctrl+C / SIGTERM で新しい接続の受け付けをやめる
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        () = ctrl_c => {}
+        () = terminate => {}
+    }
 }
